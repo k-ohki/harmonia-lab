@@ -55,6 +55,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: smoke test（ヘッドレス Chrome で全ページを開き ▶、WASM 合成の確認）
+        run: pnpm smoke
 
       # PR でもビルド結果をダウンロードして確認できるようにする
       - uses: actions/upload-artifact@v4

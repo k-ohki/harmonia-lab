@@ -7,9 +7,11 @@
     "dev": "pnpm --filter ./apps/home dev",
     "build": "pnpm -r --filter \"./apps/*\" build && node scripts/assemble-site.mjs",
     "test": "pnpm -r --if-present test",
-    "typecheck": "pnpm -r --if-present typecheck"
+    "typecheck": "pnpm -r --if-present typecheck",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
+    "playwright-core": "1.65.2",
     "typescript": "7.0.2",
     "vite": "8.4.1",
     "vitest": "5.1.2"
