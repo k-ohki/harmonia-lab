@@ -18,7 +18,31 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(vite@8.4.1)
 
+  apps/chroma-clock:
+    dependencies:
+      '@harmonia/audio':
+        specifier: workspace:*
+        version: link:../../packages/audio
+      '@harmonia/theory':
+        specifier: workspace:*
+        version: link:../../packages/theory
+      '@harmonia/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+
   apps/home: {}
+
+  apps/spectrum:
+    dependencies:
+      '@harmonia/audio':
+        specifier: workspace:*
+        version: link:../../packages/audio
+      '@harmonia/theory':
+        specifier: workspace:*
+        version: link:../../packages/theory
+      '@harmonia/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
 
   packages/audio:
     dependencies:
