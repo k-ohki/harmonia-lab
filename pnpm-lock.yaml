@@ -20,7 +20,19 @@ importers:
 
   apps/home: {}
 
+  packages/audio:
+    dependencies:
+      '@harmonia/theory':
+        specifier: workspace:*
+        version: link:../theory
+
   packages/theory: {}
+
+  packages/ui:
+    dependencies:
+      '@harmonia/theory':
+        specifier: workspace:*
+        version: link:../theory
 
 packages:
 
