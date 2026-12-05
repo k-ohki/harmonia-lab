@@ -7,3 +7,4 @@ export * from "./roughness.ts";
 export * from "./voiceLeading.ts";
 export * from "./tonnetz.ts";
 export * from "./progression.ts";
+export * from "./justLattice.ts";
