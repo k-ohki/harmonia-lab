@@ -259,3 +259,95 @@ export function keyboard(
     },
   };
 }
+
+// ---------------------------------------------------------------- color conversion
+
+let colorCtx: CanvasRenderingContext2D | null = null;
+const rgbCache = new Map<string, [number, number, number]>();
+/** CSS 色文字列 → 線形でない sRGB [0..1]（WebGPU 用） */
+export function cssToRgb(css: string): [number, number, number] {
+  const hit = rgbCache.get(css);
+  if (hit) return hit;
+  colorCtx ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  colorCtx.clearRect(0, 0, 1, 1);
+  colorCtx.fillStyle = "#000";
+  colorCtx.fillStyle = css;
+  colorCtx.fillRect(0, 0, 1, 1);
+  const d = colorCtx.getImageData(0, 0, 1, 1).data;
+  const rgb: [number, number, number] = [d[0]! / 255, d[1]! / 255, d[2]! / 255];
+  rgbCache.set(css, rgb);
+  return rgb;
+}
+
+// ---------------------------------------------------------------- 3D math (column-major mat4)
+
+export type Mat4 = Float32Array<ArrayBuffer>;
+
+export function perspective(fovy: number, aspect: number, near: number, far: number): Mat4 {
+  const f = 1 / Math.tan(fovy / 2);
+  const m = new Float32Array(16);
+  m[0] = f / aspect;
+  m[5] = f;
+  m[10] = far / (near - far);
+  m[11] = -1;
+  m[14] = (far * near) / (near - far);
+  return m;
+}
+
+export function mul4(a: Mat4, b: Mat4): Mat4 {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++)
+    for (let r = 0; r < 4; r++) {
+      let s = 0;
+      for (let k = 0; k < 4; k++) s += a[k * 4 + r]! * b[c * 4 + k]!;
+      o[c * 4 + r] = s;
+    }
+  return o;
+}
+
+/** 視点：原点を中心に yaw/pitch で回り、距離 dist から見る */
+export function orbitView(yaw: number, pitch: number, dist: number): Mat4 {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  // R = Rx(pitch) * Ry(yaw), then translate z by -dist
+  const m = new Float32Array([
+    cy, sp * sy, -cp * sy, 0,
+    0, cp, sp, 0,
+    sy, -sp * cy, cp * cy, 0,
+    0, 0, -dist, 1,
+  ]);
+  return m;
+}
+
+export function transformPoint(m: Mat4, x: number, y: number, z: number): [number, number, number, number] {
+  return [
+    m[0]! * x + m[4]! * y + m[8]! * z + m[12]!,
+    m[1]! * x + m[5]! * y + m[9]! * z + m[13]!,
+    m[2]! * x + m[6]! * y + m[10]! * z + m[14]!,
+    m[3]! * x + m[7]! * y + m[11]! * z + m[15]!,
+  ];
+}
+
+/** ドラッグで yaw/pitch を回すハンドラ */
+export function dragOrbit(el: HTMLElement, state: { yaw: number; pitch: number; dragging?: boolean }) {
+  let lx = 0, ly = 0, down = false;
+  el.addEventListener("pointerdown", (e) => {
+    down = true;
+    state.dragging = true;
+    lx = e.clientX;
+    ly = e.clientY;
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!down) return;
+    state.yaw += (e.clientX - lx) * 0.008;
+    state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch + (e.clientY - ly) * 0.008));
+    lx = e.clientX;
+    ly = e.clientY;
+  });
+  const up = () => {
+    down = false;
+    state.dragging = false;
+  };
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+}
