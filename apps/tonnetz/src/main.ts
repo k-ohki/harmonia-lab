@@ -18,7 +18,7 @@ import {
   triangleCentroid,
   voiceLeadingDistance,
 } from "@harmonia/theory";
-import { ChordPlayer } from "@harmonia/audio";
+import { ChordPlayer, soundControls } from "@harmonia/audio";
 import {
   createCanvas,
   createShell,
@@ -67,6 +67,7 @@ const viewCtl = segmented(
   (v) => (viewMode = v),
 );
 shell.toolbar.append(play.el, modeCtl.el, tuningControl(player.tuning, (t) => player.setTuning(t)).el, viewCtl.el);
+shell.toolbar.append(soundControls());
 
 // ------------------------------------------------------------------ layout
 const panel = h("section", { class: "hl-panel", style: "padding:0;overflow:hidden" });

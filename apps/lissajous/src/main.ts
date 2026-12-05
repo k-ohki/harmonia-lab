@@ -5,7 +5,7 @@
  * 平均律では閉じず、時間とともに形がゆっくり回る（位相のずれ = 唸り）。
  */
 import { freqToPc, lcm, makeChord, PRESETS, QUALITIES, simplestRatio } from "@harmonia/theory";
-import { ChordPlayer } from "@harmonia/audio";
+import { ChordPlayer, soundControls } from "@harmonia/audio";
 import {
   createCanvas,
   createShell,
@@ -60,6 +60,7 @@ shell.toolbar.append(
   h("label", { class: "hl-field" }, "時間の速さ（スロー）", speedIn),
   trailBtn,
 );
+shell.toolbar.append(soundControls());
 
 // ------------------------------------------------------------------ layout
 const mainPanel = h("section", { class: "hl-panel", style: "padding:0;overflow:hidden" });

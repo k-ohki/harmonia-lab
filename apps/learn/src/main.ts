@@ -11,7 +11,7 @@ import {
   parseRoman,
   simplestRatio,
 } from "@harmonia/theory";
-import { AudioEngine, leadVoices, Sequencer } from "@harmonia/audio";
+import { AudioEngine, leadVoices, Sequencer, soundControls } from "@harmonia/audio";
 import { createCanvas, createShell, FUNC_COLORS, h, loop, pcColor, pcColorContinuous, playButton } from "@harmonia/ui";
 
 const engine = new AudioEngine<{ label: string; idx: number }>();
@@ -116,7 +116,7 @@ const STEPS: Step[] = [
     title: "5. 機能 = 緊張の山と谷",
     math: "T → S → D → T",
     html:
-      "I – IV – V7 – I を鳴らす。棒の高さは、倍音どうしの唸りから計算した <b>不協和度</b>。" +
+      "I – IV – V7 – I を鳴らす。棒の高さは、倍音どうしの唸りから計算した <b>不協和度</b>（倍音列の音色で計算）。" +
       "V7（ドミナント、赤）で山になり、I（トニック、緑）で谷に落ちる。「解決した」と感じるのは、この <b>緊張の解放</b>。",
     draw: "tension",
     seq: () => {
@@ -167,6 +167,7 @@ const nextBtn = h("button", { class: "hl-btn", type: "button" }, "次へ →");
 prevBtn.addEventListener("click", () => go(stepIdx - 1));
 nextBtn.addEventListener("click", () => go(stepIdx + 1));
 shell.toolbar.append(play.el, prevBtn, nextBtn, nav);
+shell.toolbar.append(soundControls());
 
 const titleEl = h("h2", { style: "font-size:20px;color:var(--text);margin:0" });
 const mathEl = h("div", { class: "hl-math", style: "font-size:15px;margin:4px 0 10px" });

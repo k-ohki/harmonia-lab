@@ -22,7 +22,7 @@ import {
   tuneProgression,
   type TuningStrategy,
 } from "@harmonia/theory";
-import { AudioEngine, leadVoices, Sequencer } from "@harmonia/audio";
+import { AudioEngine, leadVoices, Sequencer, soundControls } from "@harmonia/audio";
 import { createCanvas, createShell, h, keySelect, loop, pcColor, playButton, segmented, select } from "@harmonia/ui";
 
 const LOOPS = 8;
@@ -83,6 +83,7 @@ const keySel = keySelect(keyPc, (pc) => {
 const tempo = h("input", { type: "range", min: "0.6", max: "3", step: "0.1", value: String(seq.secondsPerBeat) });
 tempo.addEventListener("input", () => (seq.secondsPerBeat = Number(tempo.value)));
 shell.toolbar.append(play.el, presetSel.el, keySel.el, h("label", { class: "hl-field" }, "1 和音の秒数", tempo));
+shell.toolbar.append(soundControls());
 shell.toolbar.after(h("div", { class: "hl-toolbar" }, stratCtl.el));
 
 // ------------------------------------------------------------------ layout
@@ -150,7 +151,7 @@ function renderCompare() {
     }
     lines.push(`${s === strategy ? "▶" : "  "} ${STRATEGY_LABELS[s]}`, `    唸り ${rough.toFixed(3)}   ずれ最大 ${dev.toFixed(1)}¢   跳び最大 ${jump.toFixed(1)}¢`);
   }
-  lines.push("", "唸り：倍音の衝突から計算した不協和度（小さいほど澄む）", "ずれ：8 周のあいだの 12 平均律からの最大のずれ", "跳び：同じ鍵盤の音が和音の切り替えで動く最大量");
+  lines.push("", "唸り：倍音列の音色（整数倍音 8 本）で計算した不協和度（小さいほど澄む）。純正の利点は整数倍音を持つ音で最も大きい", "ずれ：8 周のあいだの 12 平均律からの最大のずれ", "跳び：同じ鍵盤の音が和音の切り替えで動く最大量");
   compare.textContent = lines.join("\n");
 }
 
