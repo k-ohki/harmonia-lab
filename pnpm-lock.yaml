@@ -82,6 +82,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
 
+  apps/pure-harmony:
+    dependencies:
+      '@harmonia/audio':
+        specifier: workspace:*
+        version: link:../../packages/audio
+      '@harmonia/theory':
+        specifier: workspace:*
+        version: link:../../packages/theory
+      '@harmonia/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+
   apps/spectrum:
     dependencies:
       '@harmonia/audio':

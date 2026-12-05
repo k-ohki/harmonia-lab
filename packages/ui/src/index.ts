@@ -65,6 +65,7 @@ export const APPS = [
   { id: "chroma-clock", name: "③ クロマ時計" },
   { id: "tonnetz", name: "④ トネッツ" },
   { id: "progression", name: "⑥ 進行" },
+  { id: "pure-harmony", name: "⑦ 純正の和声" },
 ] as const;
 
 /** 各アプリ共通の外枠。home へのリンクと他アプリへのナビを持つ */
