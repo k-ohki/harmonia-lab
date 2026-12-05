@@ -48,7 +48,7 @@ const shell = createShell({ title: "⑥ 進行", subtitle: "進行 = 和音空�
 const play = playButton((on) => player.toggle(on));
 const presetSel = select(
   "進行",
-  [...PRESETS.map((p) => ({ value: p.id, label: p.name })), { value: "custom", label: "自分で入力…" }],
+  [...PRESETS.map((p) => ({ value: p.id, label: p.name, group: p.category })), { value: "custom", label: "自分で入力…", group: "自分で" }],
   player.presetId,
   (v) => {
     if (v === "custom") {
@@ -110,7 +110,8 @@ shell.main.append(h("div", { class: "hl-grid2" }, spacePanel, rightCol));
 const tensionPanel = h("section", { class: "hl-panel" }, h("h2", {}, "緊張度（不協和度）の時系列"));
 const tensionView = createCanvas(tensionPanel, { height: 170 });
 const stepChips = h("div", { class: "hl-steps", style: "margin-top:8px" });
-tensionPanel.append(stepChips);
+const presetDesc = h("div", { class: "hl-note", style: "margin-top:8px" });
+tensionPanel.append(stepChips, presetDesc);
 shell.main.append(tensionPanel);
 const note = h("section", { class: "hl-panel hl-note" });
 shell.main.append(note);
@@ -135,6 +136,8 @@ function onStepsChanged() {
     }),
   );
   trail.length = 0;
+  const p = PRESETS.find((x) => x.id === player.presetId);
+  presetDesc.innerHTML = p ? `<b>${p.name}</b>（${p.category}）：${p.description}` : `<b>自分で入力</b>：${player.customRoman}`;
 }
 player.onChange(() => play.set(player.playing));
 onSoundSettings(() => onStepsChanged());

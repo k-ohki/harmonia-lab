@@ -89,6 +89,17 @@ export type HarmonicFunction = "T" | "S" | "D";
 /** 長調の機能（T: トニック, S: サブドミナント, D: ドミナント） */
 export const DEGREE_FUNCTION: readonly HarmonicFunction[] = ["T", "S", "T", "S", "D", "T", "D"];
 
+/** 長調の各度数で、音階の音だけで作れる和音の種類 */
+const DIATONIC_QUALITIES: readonly (readonly string[])[] = [
+  ["maj", "maj7"],
+  ["min", "m7"],
+  ["min", "m7"],
+  ["maj", "maj7"],
+  ["maj", "7"],
+  ["min", "m7"],
+  ["dim", "m7b5"],
+];
+
 /**
  * ローマ数字（例 "I", "vi", "V7", "ii7", "bVII", "iii"）を長調 keyPc で和音にする。
  * 大文字 = 長、小文字 = 短、"°" または "dim" = 減、"+" = 増、末尾 "7" / "M7" で七の和音。
@@ -109,5 +120,7 @@ export function parseRoman(token: string, keyPc: number): Chord & { degree: numb
   else if (seventh === "7") q = upper ? "7" : "m7";
   else q = upper ? "maj" : "min";
   const c = makeChord(root, q);
-  return { ...c, degree, func: shift === 0 ? DEGREE_FUNCTION[degree]! : null };
+  // 機能（T/S/D）は長調のダイアトニック和音のときだけ付ける（III7 や v7 のような借用・二次的な和音には付けない）
+  const diatonic = shift === 0 && DIATONIC_QUALITIES[degree]!.includes(q);
+  return { ...c, degree, func: diatonic ? DEGREE_FUNCTION[degree]! : null };
 }

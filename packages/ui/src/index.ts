@@ -110,11 +110,25 @@ export function playButton(onToggle: (playing: boolean) => void | Promise<void>)
 
 export function select<T extends string>(
   label: string,
-  options: readonly { value: T; label: string }[],
+  options: readonly { value: T; label: string; group?: string }[],
   value: T,
   onChange: (v: T) => void,
 ): { el: HTMLElement; set: (v: T) => void } {
-  const s = h("select", {}, ...options.map((o) => h("option", { value: o.value }, o.label)));
+  // group があれば <optgroup> でまとめる（出現順）
+  const s = h("select", {});
+  const groups = new Map<string, HTMLElement>();
+  for (const o of options) {
+    const opt = h("option", { value: o.value }, o.label);
+    if (o.group) {
+      let g = groups.get(o.group);
+      if (!g) {
+        g = h("optgroup", { label: o.group });
+        groups.set(o.group, g);
+        s.append(g);
+      }
+      g.append(opt);
+    } else s.append(opt);
+  }
   s.value = value;
   s.addEventListener("change", () => onChange(s.value as T));
   return { el: h("label", { class: "hl-field" }, label, s), set: (v) => (s.value = v) };
