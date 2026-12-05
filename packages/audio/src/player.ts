@@ -11,6 +11,7 @@ import {
   makeChord,
   midiToFreq,
   preset,
+  romanProgression,
   smoothVoiceLeading,
   type Tuning,
 } from "@harmonia/theory";
@@ -57,6 +58,8 @@ export class ChordPlayer {
   chord: Chord = makeChord(0, "maj");
   midis: number[] = closeVoicing(this.chord, 55);
   presetId = "pop";
+  /** presetId === "custom" のときに使うローマ数字列（例 "I vi IV V"） */
+  customRoman = "I vi ii V";
   steps: ChordMeta[] = [];
   playing = false;
   private listeners = new Set<() => void>();
@@ -81,7 +84,7 @@ export class ChordPlayer {
   }
 
   rebuildSteps() {
-    const p = preset(this.presetId).build(this.keyPc);
+    const p = this.presetId === "custom" ? romanProgression(this.customRoman, this.keyPc) : preset(this.presetId).build(this.keyPc);
     let prev: number[] | null = null;
     this.steps = p.map((s, i) => {
       const midis = leadVoices(prev, s.chord);
@@ -109,6 +112,13 @@ export class ChordPlayer {
     this.rebuildSteps();
     if (this.playing && this.mode === "progression") this.seq.start(0);
     this.emit();
+  }
+
+  /** ローマ数字の進行を設定（パースできなければ例外） */
+  setCustom(roman: string) {
+    romanProgression(roman, this.keyPc); // 検証
+    this.customRoman = roman;
+    this.setPreset("custom");
   }
 
   setTempo(secondsPerChord: number) {
