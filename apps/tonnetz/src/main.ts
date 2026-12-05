@@ -275,7 +275,7 @@ loop((_t, dt) => {
     cam2.x = damp(cam2.x, c.x, 2.2, dt);
     cam2.y = damp(cam2.y, c.y, 2.2, dt);
   }
-  cam2.scale = Math.max(46, Math.min(90, view.width / 13));
+  cam2.scale = Math.max(34, Math.min(90, view.width / 13));
 
   const { ctx, width: W, height: H } = view;
   ctx.fillStyle = "#0b0d12";
@@ -323,10 +323,12 @@ function drawPlane(chord: Chord, activePcs: number[], level: number, alpha: numb
         const c = triangleCentroid(tri);
         const [sx, sy] = L2S(c.x, c.y);
         ctx.fillStyle = "rgba(139,147,167,0.45)";
-        ctx.font = "10px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(makeChord(root, isMaj ? "maj" : "min").name, sx, sy);
+        if (cam2.scale > 50) {
+          ctx.font = "10px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(makeChord(root, isMaj ? "maj" : "min").name, sx, sy);
+        }
       }
     }
 
@@ -392,7 +394,8 @@ function drawPlane(chord: Chord, activePcs: number[], level: number, alpha: numb
       const pc = latticePc(x, y);
       const [sx, sy] = L2S(x, y);
       const on = active.has(pc);
-      const r = on ? 15 + 4 * level : 12;
+      const k = Math.min(1, cam2.scale / 74);
+      const r = (on ? 15 + 4 * level : 12) * k;
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
       ctx.fillStyle = on ? pcColor(pc, 1) : "#151925";
@@ -401,7 +404,7 @@ function drawPlane(chord: Chord, activePcs: number[], level: number, alpha: numb
       ctx.lineWidth = on ? 2 : 1.2;
       ctx.stroke();
       ctx.fillStyle = on ? "#10131a" : "rgba(232,235,242,0.85)";
-      ctx.font = `${on ? 700 : 500} 12px system-ui, sans-serif`;
+      ctx.font = `${on ? 700 : 500} ${Math.round(12 * k)}px system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(pcName(pc, [1, 3, 8, 10].includes(pc)), sx, sy + 0.5);

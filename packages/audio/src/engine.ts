@@ -6,6 +6,12 @@
  */
 import workletUrl from "./synth.worklet.ts?worker&url";
 
+// CI（scripts/build-wasm.sh）が置いた WASM があれば使う。無ければ JS 版の合成器で動く。
+const wasmUrls = import.meta.glob<string>("./wasm/*.wasm", { query: "?url", import: "default", eager: true });
+const wasmUrl: string | undefined = Object.values(wasmUrls)[0];
+
+export type SynthBackend = "js" | "wasm";
+
 export interface ScheduledEvent<M = unknown> {
   time: number;
   /** null = 消音 */
@@ -42,6 +48,8 @@ export class AudioEngine<M = unknown> {
   private master: GainNode;
   private timeline: ScheduledEvent<M>[] = [];
   private ready: Promise<void>;
+  /** 合成に使っているバックエンド */
+  backend: SynthBackend = "js";
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: "interactive" });
@@ -52,9 +60,25 @@ export class AudioEngine<M = unknown> {
     this.analyser.smoothingTimeConstant = 0.6;
     this.master.connect(this.analyser);
     this.analyser.connect(this.ctx.destination);
-    this.ready = this.ctx.audioWorklet.addModule(workletUrl).then(() => {
+    this.ready = this.ctx.audioWorklet.addModule(workletUrl).then(async () => {
       this.node = new AudioWorkletNode(this.ctx, "harmonia-synth", { outputChannelCount: [2] });
       this.node.connect(this.master);
+      this.node.port.onmessage = (e: MessageEvent<{ type: string; value: SynthBackend; error?: string }>) => {
+        if (e.data.type === "backend") {
+          this.backend = e.data.value;
+          if (e.data.error) console.warn("WASM synth failed, using JS:", e.data.error);
+          else console.info(`harmonia synth backend: ${this.backend}`);
+        }
+      };
+      if (wasmUrl) {
+        try {
+          const res = await fetch(wasmUrl);
+          const module = await WebAssembly.compile(await res.arrayBuffer());
+          this.node.port.postMessage({ type: "wasm", module });
+        } catch (err) {
+          console.warn("WASM load failed, using JS synth", err);
+        }
+      }
     });
   }
 

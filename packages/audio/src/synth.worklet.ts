@@ -7,7 +7,9 @@
  *  { type: "set", at, freqs, glide, attack }   … 指定時刻に声部の周波数を設定（glide 秒でポルタメント）
  *  { type: "release", at, release }           … 指定時刻に全声部を減衰
  *  { type: "config", harmonics, rolloff }
- *  { type: "wasm", module }                   … WASM 合成器（将来）を受け取る
+ *  { type: "wasm", module }                   … WASM 合成器（crates/harmonia-dsp）を受け取り、以後はそちらで合成
+ *
+ * 声部の制御状態（目標周波数・目標音量）は常に TS 側で持ち、WASM 使用時はそれを毎回同期する。
  */
 
 declare const sampleRate: number;
@@ -32,7 +34,17 @@ type Msg =
   | { type: "set"; at: number; freqs: number[]; glide: number; attack: number }
   | { type: "release"; at: number; release: number }
   | { type: "config"; harmonics?: number; rolloff?: number }
-  | { type: "clear" };
+  | { type: "clear" }
+  | { type: "wasm"; module: WebAssembly.Module };
+
+interface DspExports {
+  memory: WebAssembly.Memory;
+  synth_new(sr: number): number;
+  synth_voice(s: number, i: number, freq: number, gain: number, snap: number): void;
+  synth_times(s: number, glide: number, gain: number): void;
+  synth_config(s: number, harmonics: number, rolloff: number): void;
+  synth_process(s: number, n: number): number;
+}
 
 class HarmoniaSynth extends AudioWorkletProcessor {
   private voices: VoiceState[] = Array.from({ length: MAX_VOICES }, () => ({
@@ -49,12 +61,44 @@ class HarmoniaSynth extends AudioWorkletProcessor {
   private harmonics = 8;
   private rolloff = 0.88;
   private norm = 1;
+  private dsp: DspExports | null = null;
+  private dspSynth = 0;
+  private lastTimes: [number, number] = [0.06, 0.04];
 
   constructor() {
     super();
     this.updateNorm();
     this.port.onmessage = (e: MessageEvent<Msg>) => {
       const m = e.data;
+      if (m.type === "wasm") {
+        try {
+          const inst = new WebAssembly.Instance(m.module, {});
+          const dsp = inst.exports as unknown as DspExports;
+          // 自己診断：別インスタンスで 440Hz を鳴らし、有限で無音でないことを確かめる
+          const probe = dsp.synth_new(sampleRate);
+          dsp.synth_times(probe, 0, 0.001);
+          dsp.synth_voice(probe, 0, 440, 1, 1);
+          let energy = 0;
+          for (let k = 0; k < 8; k++) {
+            const p = dsp.synth_process(probe, 128);
+            const b = new Float32Array(dsp.memory.buffer, p, 128);
+            for (const x of b) {
+              if (!Number.isFinite(x)) throw new Error("non-finite output");
+              energy += x * x;
+            }
+          }
+          if (energy < 1e-3) throw new Error("silent output");
+          this.dsp = dsp;
+          this.dspSynth = this.dsp.synth_new(sampleRate);
+          this.dsp.synth_config(this.dspSynth, this.harmonics, this.rolloff);
+          this.syncDsp();
+          this.port.postMessage({ type: "backend", value: "wasm" });
+        } catch (err) {
+          this.dsp = null;
+          this.port.postMessage({ type: "backend", value: "js", error: String(err) });
+        }
+        return;
+      }
       if (m.type === "clear") {
         this.queue = [];
         return;
@@ -63,6 +107,7 @@ class HarmoniaSynth extends AudioWorkletProcessor {
         if (m.harmonics) this.harmonics = m.harmonics;
         if (m.rolloff) this.rolloff = m.rolloff;
         this.updateNorm();
+        this.dsp?.synth_config(this.dspSynth, this.harmonics, this.rolloff);
         return;
       }
       this.queue.push(m);
@@ -82,7 +127,20 @@ class HarmoniaSynth extends AudioWorkletProcessor {
     return Math.exp(-1 / (tau * sampleRate));
   }
 
+  private syncDsp() {
+    if (!this.dsp) return;
+    this.dsp.synth_times(this.dspSynth, this.lastTimes[0], this.lastTimes[1]);
+    this.voices.forEach((v, i) => this.dsp!.synth_voice(this.dspSynth, i, v.targetFreq, v.targetGain, 0));
+  }
+
   private apply(m: Msg) {
+    this.applyTs(m);
+    if (m.type === "set") this.lastTimes = [m.glide, m.attack];
+    else if (m.type === "release") this.lastTimes = [this.lastTimes[0], m.release];
+    this.syncDsp();
+  }
+
+  private applyTs(m: Msg) {
     if (m.type === "set") {
       this.glideCoef = this.coef(m.glide);
       this.gainCoef = this.coef(m.attack);
@@ -114,6 +172,13 @@ class HarmoniaSynth extends AudioWorkletProcessor {
     const out = outputs[0]!;
     const L = out[0]!;
     const R = out[1] ?? out[0]!;
+    if (this.dsp) {
+      const ptr = this.dsp.synth_process(this.dspSynth, L.length);
+      const buf = new Float32Array(this.dsp.memory.buffer, ptr, L.length);
+      L.set(buf);
+      if (R !== L) R.set(buf);
+      return true;
+    }
     const H = this.harmonics;
     const ro = this.rolloff;
     const twoPi = 2 * Math.PI;
