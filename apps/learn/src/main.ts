@@ -37,6 +37,26 @@ const tet = (m: number) => midiToFreq(m);
 
 const STEPS: Step[] = [
   {
+    title: "0. プロローグ：鍛冶屋のハンマー",
+    math: "12 : 9 : 8 : 6",
+    html:
+      "伝説によれば、ピタゴラスは鍛冶屋の前を通りかかり、4 本のハンマーが鉄を打つ音のうち、ある組み合わせは美しく響き、ある組み合わせは濁ることに気づいた。" +
+      "重さを量ると <b>12・9・8・6</b>。12 と 6 は <b>2:1（オクターブ）</b>、12 と 8 は <b>3:2（完全五度）</b>、12 と 9 は <b>4:3（完全四度）</b>。そして 9 と 8 の <b>9:8（全音）</b> だけが濁った——。" +
+      "2 世紀のニコマコスが書き残したこの話が、「協和は単純な整数比」という考えの出発点とされる。<br><br>" +
+      "ただし、この話は <b>物理的には誤り</b>。ハンマーの音の高さは重さに比例しない（比例するのは弦の長さ）。" +
+      "16 世紀末、ガリレオの父ヴィンチェンツォ・ガリレイは、弦に吊るす重りで同じ音程を作るには比を <b>2 乗</b>（完全五度なら 9:4）しなければならないことを示した。弦の振動数は張力の平方根に比例するからだ。<br>" +
+      "伝説は間違っていても、<b>「響きの良さは数の比で書ける」</b> という直感は正しかった。▶ で、伝説どおりの比で 4 つの組を鳴らす（重さに反比例する高さで）。",
+    draw: "waves",
+    seq: () =>
+      ([[12, 6, "オクターブ 2:1"], [12, 8, "完全五度 3:2"], [12, 9, "完全四度 4:3"], [9, 8, "全音 9:8（濁る）"]] as const).map(([a, b, name]) => ({
+        freqs: [(C4 * 12) / a, (C4 * 12) / b],
+        label: `ハンマー ${a} と ${b} → ${name}`,
+      })),
+    secondsPerBeat: 2,
+    window: 0.03,
+    links: [["spectrum", "① 倍音スペクトルで比と協和を見る"]],
+  },
+  {
     title: "1. 音は周波数、オクターブは ×2",
     math: "音高 ∝ log₂ f",
     html:
@@ -158,7 +178,7 @@ const view = createCanvas(vizPanel, { aspect: 0.42, maxHeight: 380 });
 shell.main.append(vizPanel, textPanel);
 
 STEPS.forEach((s, i) => {
-  const b = h("button", { class: "hl-step", type: "button" }, String(i + 1));
+  const b = h("button", { class: "hl-step", type: "button" }, String(i));
   b.title = s.title;
   b.addEventListener("click", () => go(i));
   nav.append(b);
@@ -172,21 +192,21 @@ function go(i: number) {
   bodyEl.innerHTML = s.html;
   linksEl.replaceChildren(...s.links.map(([id, label]) => h("a", { class: "hl-btn", href: `../${id}/` }, label)));
   nav.querySelectorAll(".hl-step").forEach((el, k) => el.classList.toggle("active", k === stepIdx));
-  history.replaceState(null, "", `#${stepIdx + 1}`);
+  history.replaceState(null, "", `#${stepIdx}`);
   if (seq.playing) startStep();
 }
 
 function startStep() {
   const s = STEPS[stepIdx]!;
   seq.loop = false;
-  seq.glide = stepIdx >= 4 ? 0.1 : 0.03;
+  seq.glide = stepIdx >= 5 ? 0.1 : 0.03;
   seq.secondsPerBeat = s.secondsPerBeat;
   seq.setSteps(s.seq().map((x, i) => ({ freqs: x.freqs, beats: x.beats, meta: { label: x.label, idx: i } })));
   seq.start(0);
   play.set(true);
 }
 
-go(Math.max(0, Number(location.hash.slice(1) || 1) - 1));
+go(Math.max(0, Number(location.hash.slice(1) || 0)));
 
 // ------------------------------------------------------------------ drawing
 loop(() => {
