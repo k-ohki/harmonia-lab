@@ -30,7 +30,14 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
 
-  apps/home: {}
+  apps/home:
+    dependencies:
+      '@harmonia/theory':
+        specifier: workspace:*
+        version: link:../../packages/theory
+      '@harmonia/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
 
   apps/spectrum:
     dependencies:
