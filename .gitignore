@@ -1,0 +1,9 @@
+node_modules/
+dist/
+site/
+target/
+*.wasm
+!packages/audio/public/*.wasm
+.DS_Store
+*.log
+.vite/
