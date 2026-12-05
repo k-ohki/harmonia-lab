@@ -69,7 +69,7 @@ export const PRESETS: readonly ProgressionPreset[] = [
   {
     id: "hexatonic",
     name: "PLPLPL（六音音階サイクル）",
-    description: "P と L を交互に。トネッツ上で六角形を一周し、6 つの三和音が 6 音だけを共有する。",
+    description: "P と L を交互に。長三度方向の帯を進み、トーラス上で一周して戻る。6 つの三和音が 6 音（六音音階）だけを使う。",
     build: (k) =>
       applyNeoRiemannPath(makeChord(k, "maj"), "PLPLPL").map((c, i) => ({
         chord: c,
