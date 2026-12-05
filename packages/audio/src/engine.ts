@@ -5,6 +5,8 @@
  *    → 音と映像が同じ時計（AudioContext.currentTime）で同期する
  */
 import workletUrl from "./synth.worklet.ts?worker&url";
+import type { PlayStyle, Timbre } from "@harmonia/theory";
+import { currentTimbre, onSoundSettings, soundSettings } from "./settings.ts";
 
 // CI（scripts/build-wasm.sh）が置いた WASM があれば使う。無ければ JS 版の合成器で動く。
 const wasmUrls = import.meta.glob<string>("./wasm/*.wasm", { query: "?url", import: "default", eager: true });
@@ -19,6 +21,10 @@ export interface ScheduledEvent<M = unknown> {
   glide: number;
   attack: number;
   release: number;
+  /** 打鍵（包絡を戻す）か */
+  strike: boolean;
+  /** 減衰モードか（打鍵モード） */
+  decay: boolean;
   meta?: M;
 }
 
@@ -31,6 +37,10 @@ export interface SoundState<M = unknown> {
   event: ScheduledEvent<M> | null;
   /** 現在のイベント開始からの経過秒 */
   elapsed: number;
+  /** 減衰モードか */
+  decaying: boolean;
+  /** 最後の打鍵からの経過秒（減衰の計算用） */
+  sinceStrike: number;
 }
 
 export interface PlayOptions {
@@ -39,6 +49,10 @@ export interface PlayOptions {
   glide?: number;
   attack?: number;
   release?: number;
+  /** 打鍵する（既定：鳴らし方が「打鍵」なら true） */
+  strike?: boolean;
+  /** 減衰させる（既定：鳴らし方が「打鍵」なら true）。音程スイープなどは false を渡す */
+  decay?: boolean;
 }
 
 export class AudioEngine<M = unknown> {
@@ -50,6 +64,10 @@ export class AudioEngine<M = unknown> {
   private ready: Promise<void>;
   /** 合成に使っているバックエンド */
   backend: SynthBackend = "js";
+  /** 現在の音色（全アプリ共通の設定に追従） */
+  timbre: Timbre = currentTimbre();
+  /** 現在の鳴らし方 */
+  style: PlayStyle = soundSettings().style;
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: "interactive" });
@@ -60,9 +78,18 @@ export class AudioEngine<M = unknown> {
     this.analyser.smoothingTimeConstant = 0.6;
     this.master.connect(this.analyser);
     this.analyser.connect(this.ctx.destination);
+    // デバッグ・テスト用にエンジンを公開（スモークテストで実際の出力スペクトルを調べる）
+    ((globalThis as Record<string, unknown>).__harmoniaEngines ??= [] as unknown[]) as unknown[];
+    ((globalThis as Record<string, unknown>).__harmoniaEngines as unknown[]).push(this);
+    onSoundSettings((st) => {
+      this.timbre = currentTimbre();
+      this.style = st.style;
+      this.sendTimbre();
+    });
     this.ready = this.ctx.audioWorklet.addModule(workletUrl).then(async () => {
       this.node = new AudioWorkletNode(this.ctx, "harmonia-synth", { outputChannelCount: [2] });
       this.node.connect(this.master);
+      this.sendTimbre();
       this.node.port.onmessage = (e: MessageEvent<{ type: string; value: SynthBackend; error?: string }>) => {
         if (e.data.type === "backend") {
           this.backend = e.data.value;
@@ -80,6 +107,10 @@ export class AudioEngine<M = unknown> {
         }
       }
     });
+  }
+
+  private sendTimbre() {
+    this.node?.port.postMessage({ type: "timbre", partials: this.timbre.partials.map((p) => ({ ...p })), vibrato: { ...this.timbre.vibrato } });
   }
 
   /** ユーザー操作の中で呼ぶ（iOS Safari 対策） */
@@ -101,10 +132,12 @@ export class AudioEngine<M = unknown> {
       glide: opts.glide ?? 0.06,
       attack: opts.attack ?? 0.04,
       release: opts.release ?? 0.4,
+      strike: opts.strike ?? this.style === "strike",
+      decay: opts.decay ?? this.style === "strike",
       meta,
     };
     this.push(ev);
-    this.node?.port.postMessage({ type: "set", at: ev.time, freqs: ev.freqs, glide: ev.glide, attack: ev.attack });
+    this.node?.port.postMessage({ type: "set", at: ev.time, freqs: ev.freqs, glide: ev.glide, attack: ev.attack, strike: ev.strike, decay: ev.decay });
     return ev;
   }
 
@@ -115,6 +148,8 @@ export class AudioEngine<M = unknown> {
       glide: 0,
       attack: 0,
       release: opts.release ?? 0.4,
+      strike: false,
+      decay: false,
     };
     this.push(ev);
     this.node?.port.postMessage({ type: "release", at: ev.time, release: ev.release });
@@ -144,7 +179,7 @@ export class AudioEngine<M = unknown> {
       if (this.timeline[i]!.time <= t) idx = i;
       else break;
     }
-    if (idx < 0) return { freqs: [], level: 0, event: null, elapsed: 0 };
+    if (idx < 0) return { freqs: [], level: 0, event: null, elapsed: 0, decaying: false, sinceStrike: 0 };
     const ev = this.timeline[idx]!;
     const elapsed = t - ev.time;
     if (ev.freqs === null) {
@@ -152,7 +187,7 @@ export class AudioEngine<M = unknown> {
       let prev: ScheduledEvent<M> | undefined;
       for (let i = idx - 1; i >= 0; i--) if (this.timeline[i]!.freqs) { prev = this.timeline[i]; break; }
       const level = Math.exp((-4 * elapsed) / Math.max(ev.release, 1e-3));
-      return { freqs: prev?.freqs ?? [], level: level < 0.003 ? 0 : level, event: prev ?? null, elapsed };
+      return { freqs: prev?.freqs ?? [], level: level < 0.003 ? 0 : level, event: prev ?? null, elapsed, decaying: false, sinceStrike: elapsed };
     }
     // グライド補間（対数領域、worklet と同じ時定数）
     let prevFreqs: number[] | null = null;
@@ -166,8 +201,21 @@ export class AudioEngine<M = unknown> {
       const p = prevFreqs?.[i];
       return p ? f * (p / f) ** k : f;
     });
-    const level = 1 - Math.exp((-4 * elapsed) / Math.max(ev.attack, 1e-3));
-    return { freqs, level, event: ev, elapsed };
+    let level = 1 - Math.exp((-4 * elapsed) / Math.max(ev.attack, 1e-3));
+    let strikeAt = ev.time;
+    if (ev.decay) {
+      // 打鍵からの減衰（打ち直しのない声部も最後の打鍵から数える）
+      for (let i = idx; i >= 0; i--) {
+        const p = this.timeline[i]!;
+        if (!p.freqs) break;
+        if (p.strike) {
+          strikeAt = p.time;
+          break;
+        }
+      }
+      level *= Math.exp(-(t - strikeAt) / (this.timbre.partials[0]?.decay ?? 1.5));
+    }
+    return { freqs, level, event: ev, elapsed, decaying: ev.decay, sinceStrike: t - strikeAt };
   }
 
   /** 実測スペクトル（dB）。AnalyserNode の FFT */

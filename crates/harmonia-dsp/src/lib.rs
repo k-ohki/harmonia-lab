@@ -1,8 +1,7 @@
 //! harmonia-dsp — harmonia-lab の DSP コア。
 //!
-//! - 加算合成：各声部 = Σ_{n=1..H} rolloff^{n-1} sin(nφ)。
-//!   sin(nφ) はチェビシェフ漸化式 s_n = 2cosφ·s_{n-1} − s_{n-2} で求めるので、
-//!   1 サンプル・1 声部あたり sin/cos を 1 回ずつしか呼ばない。
+//! - 加算合成：各声部 = Σ_k a_k·e_k(t)·sin(2π r_k f t)。部分音の比 r_k は任意（鉄琴のような非整数倍も可）、
+//!   e_k は打鍵からの指数減衰。
 //! - 不協和度：Plomp–Levelt 曲線の Sethares 近似（packages/theory と同じ定数）。
 //! - ピッチクラス集合の DFT（Z12 上）。
 //!
@@ -58,10 +57,38 @@ pub extern "C" fn synth_times(s: *mut Synth, glide: f32, attack_or_release: f32)
     s.set_times(glide, attack_or_release);
 }
 
+/// 部分音の数（1..=16）
 #[no_mangle]
-pub extern "C" fn synth_config(s: *mut Synth, harmonics: u32, rolloff: f32) {
+pub extern "C" fn synth_partial_count(s: *mut Synth, n: u32) {
     let s = unsafe { &mut *s };
-    s.configure(harmonics as usize, rolloff);
+    s.set_partial_count(n as usize);
+}
+
+/// 部分音 i：基音に対する比・振幅・減衰の時定数（秒、0 以下で減衰なし）
+#[no_mangle]
+pub extern "C" fn synth_partial(s: *mut Synth, i: u32, ratio: f32, amp: f32, decay: f32) {
+    let s = unsafe { &mut *s };
+    s.set_partial(i as usize, ratio, amp, decay);
+}
+
+#[no_mangle]
+pub extern "C" fn synth_vibrato(s: *mut Synth, rate_hz: f32, depth_cents: f32) {
+    let s = unsafe { &mut *s };
+    s.set_vibrato(rate_hz, depth_cents);
+}
+
+/// 減衰モード（打鍵）なら 1、持続なら 0
+#[no_mangle]
+pub extern "C" fn synth_decaying(s: *mut Synth, on: u32) {
+    let s = unsafe { &mut *s };
+    s.set_decaying(on != 0);
+}
+
+/// 声部 i を打鍵（包絡を 1 に戻す）
+#[no_mangle]
+pub extern "C" fn synth_strike(s: *mut Synth, i: u32) {
+    let s = unsafe { &mut *s };
+    s.strike(i as usize);
 }
 
 /// n サンプル生成し、内部バッファへのポインタを返す
