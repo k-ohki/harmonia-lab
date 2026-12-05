@@ -56,6 +56,13 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+      # PR でもビルド結果をダウンロードして確認できるようにする
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site
+          retention-days: 7
+
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
         with:
