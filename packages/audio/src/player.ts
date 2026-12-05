@@ -16,6 +16,10 @@ import {
   type Tuning,
 } from "@harmonia/theory";
 import { AudioEngine, Sequencer } from "./engine.ts";
+import { onSoundSettings } from "./settings.ts";
+
+/** 打鍵モードの和音モードで打ち直す間隔（秒） */
+const RESTRIKE_SECONDS = 2.6;
 
 export interface ChordMeta {
   chord: Chord;
@@ -64,8 +68,26 @@ export class ChordPlayer {
   playing = false;
   private listeners = new Set<() => void>();
 
+  private restrikeTimer: number | null = null;
+
   constructor() {
     this.rebuildSteps();
+    // 音色・鳴らし方が変わったら、鳴っている音に反映する
+    onSoundSettings(() => this.refresh());
+  }
+
+  private startRestrike() {
+    this.stopRestrike();
+    this.restrikeTimer = window.setInterval(() => {
+      if (this.playing && this.mode === "chord" && this.engine.style === "strike") {
+        this.engine.play(this.freqsOf(this.midis, this.chord), {}, this.metaOfCurrent());
+      }
+    }, RESTRIKE_SECONDS * 1000);
+  }
+
+  private stopRestrike() {
+    if (this.restrikeTimer !== null) window.clearInterval(this.restrikeTimer);
+    this.restrikeTimer = null;
   }
 
   onChange(cb: () => void): () => void {
@@ -149,7 +171,7 @@ export class ChordPlayer {
     return { chord: this.chord, midis: this.midis, stepIndex: -1, label: this.chord.name, func: null };
   }
 
-  private refresh() {
+  refresh() {
     if (!this.playing) return this.emit();
     if (this.mode === "chord") {
       this.engine.play(this.freqsOf(this.midis, this.chord), { glide: 0.25 }, this.metaOfCurrent());
@@ -164,6 +186,7 @@ export class ChordPlayer {
     this.playing = true;
     if (this.mode === "chord") {
       this.engine.play(this.freqsOf(this.midis, this.chord), { attack: 0.06 }, this.metaOfCurrent());
+      this.startRestrike();
     } else {
       this.seq.setSteps(this.steps.map((m) => ({ freqs: this.freqsOf(m.midis, m.chord), meta: m })));
       this.seq.start(0);
@@ -173,6 +196,7 @@ export class ChordPlayer {
 
   stop() {
     this.playing = false;
+    this.stopRestrike();
     this.seq.stop(false);
     this.engine.cancel(0.5);
     this.emit();
