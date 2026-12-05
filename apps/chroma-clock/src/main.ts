@@ -17,7 +17,7 @@ import {
   QUALITIES,
   signedPcDistance,
 } from "@harmonia/theory";
-import { ChordPlayer } from "@harmonia/audio";
+import { ChordPlayer, soundControls } from "@harmonia/audio";
 import {
   createCanvas,
   createShell,
@@ -64,6 +64,7 @@ const layoutCtl = segmented(
   },
 );
 shell.toolbar.append(play.el, modeCtl.el, tuningControl(player.tuning, (t) => player.setTuning(t)).el, layoutCtl.el);
+shell.toolbar.append(soundControls());
 
 // ------------------------------------------------------------------ layout
 const clockPanel = h("section", { class: "hl-panel" });

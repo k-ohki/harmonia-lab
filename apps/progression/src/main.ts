@@ -9,7 +9,7 @@
  *  下：緊張度（不協和度）の時系列。T（緑）/ S（青）/ D（赤）。
  */
 import {
-  chordDissonance,
+  timbreDissonance,
   chromaticToFifths,
   DFT_LABELS,
   freqToMidi,
@@ -19,7 +19,7 @@ import {
   pcName,
   PRESETS,
 } from "@harmonia/theory";
-import { ChordPlayer, type ChordMeta } from "@harmonia/audio";
+import { ChordPlayer, type ChordMeta, onSoundSettings, soundControls } from "@harmonia/audio";
 import {
   createCanvas,
   createShell,
@@ -68,6 +68,7 @@ const keySel = keySelect(player.keyPc, (pc) => {
 const tempo = h("input", { type: "range", min: "0.6", max: "3", step: "0.1", value: String(player.seq.secondsPerBeat) });
 tempo.addEventListener("input", () => player.setTempo(Number(tempo.value)));
 shell.toolbar.append(play.el, presetSel.el, keySel.el, tuningControl(player.tuning, (t) => player.setTuning(t)).el, h("label", { class: "hl-field" }, "1 和音の秒数", tempo));
+shell.toolbar.append(soundControls());
 
 const customInput = h("input", { type: "text", value: player.customRoman, style: "flex:1;min-width:200px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit" });
 const customErr = h("span", { class: "hl-note" });
@@ -118,13 +119,13 @@ note.innerHTML =
   "中心は 12 を 3 等分した増三和音。長・短三和音は中心のすぐ近くにあるので、どこへでも少しの移動で行ける ＝ <b>滑らかに連結できる</b>理由。" +
   "角は 3 声が重なる（ユニゾン）点。<br>" +
   "<b>右上</b>：根音が五度圏を 1 歩ずつ反時計回りに進むのが「強進行」（ii→V→I）。<br>" +
-  "<b>下</b>：倍音の唸りから計算した不協和度。D（属和音、赤）で山、T（主和音、緑）で谷 ＝ 緊張と解決。";
+  "<b>下</b>：いまの音色の部分音どうしの唸りから計算した不協和度。D（属和音、赤）で山、T（主和音、緑）で谷 ＝ 緊張と解決。";
 
 // ------------------------------------------------------------------ data per step
 const trail: { p: [number, number, number]; pc: number }[] = [];
 let stepTension: number[] = [];
 function onStepsChanged() {
-  stepTension = player.steps.map((s) => chordDissonance(player.freqsOf(s.midis, s.chord)));
+  stepTension = player.steps.map((s) => timbreDissonance(player.freqsOf(s.midis, s.chord), player.engine.timbre));
   stepChips.replaceChildren(
     ...player.steps.map((s, i) => {
       const b = h("span", { class: "hl-step" }, `${s.label} = ${s.chord.name}`);
@@ -136,6 +137,7 @@ function onStepsChanged() {
   trail.length = 0;
 }
 player.onChange(() => play.set(player.playing));
+onSoundSettings(() => onStepsChanged());
 onStepsChanged();
 
 // ------------------------------------------------------------------ chord-space mapping
@@ -186,7 +188,7 @@ loop((t, dt) => {
     stepChips.querySelectorAll<HTMLElement>(".hl-step").forEach((el) => el.classList.toggle("active", Number(el.dataset.i) === cur.stepIndex));
   }
 
-  const tension = cur.freqs.length ? chordDissonance(cur.freqs) : 0;
+  const tension = cur.freqs.length ? timbreDissonance(cur.freqs, player.engine.timbre) : 0;
   shownTension = damp(shownTension, tension, 10, dt);
   if (cur.playing) {
     tensionHistory.push({ t, v: shownTension });

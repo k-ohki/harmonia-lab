@@ -6,9 +6,6 @@
  */
 import {
   cents,
-  chordDissonance,
-  chordPartials,
-  dissonanceCurve,
   freqToPc,
   makeChord,
   midiName,
@@ -19,8 +16,12 @@ import {
   PRESETS,
   QUALITIES,
   simplestRatio,
+  curveMinima,
+  timbreChordPartials,
+  timbreDissonance,
+  timbreDissonanceCurve,
 } from "@harmonia/theory";
-import { ChordPlayer } from "@harmonia/audio";
+import { ChordPlayer, onSoundSettings, soundControls } from "@harmonia/audio";
 import {
   createCanvas,
   createShell,
@@ -37,7 +38,6 @@ import {
   tuningControl,
 } from "@harmonia/ui";
 
-const HARMONICS = 8;
 const F_MIN = 90;
 const F_MAX = 5200;
 
@@ -55,7 +55,7 @@ const play = playButton(async (on) => {
   if (mode === "sweep") {
     await player.engine.start();
     sweepPlaying = on;
-    if (on) player.engine.play(sweepFreqs(), { attack: 0.06 });
+    if (on) player.engine.play(sweepFreqs(), { attack: 0.06, strike: true, decay: false });
     else player.engine.cancel(0.4);
   } else {
     await player.toggle(on);
@@ -82,9 +82,10 @@ const modeCtl = segmented(
   },
 );
 shell.toolbar.append(play.el, modeCtl.el, tuningControl(player.tuning, (t) => player.setTuning(t)).el);
+shell.toolbar.append(soundControls({ lockSustain: () => mode === "sweep" }));
 
 // ------------------------------------------------------------------ layout
-const specPanel = h("section", { class: "hl-panel" }, h("h2", {}, "周波数空間（対数軸）— 各音の倍音列"));
+const specPanel = h("section", { class: "hl-panel" }, h("h2", {}, "周波数空間（対数軸）— 各音の部分音（倍音）"));
 const specView = createCanvas(specPanel, { aspect: 0.42, maxHeight: 420 });
 const curvePanel = h("section", { class: "hl-panel" }, h("h2", {}, "不協和度曲線（最低音に対する 2 音目の比）"));
 const curveView = createCanvas(curvePanel, { aspect: 0.32, maxHeight: 300 });
@@ -106,6 +107,16 @@ function sweepFreqs(): number[] {
   return [f0, f0 * sweepRatio];
 }
 
+/** 音色ごとの補足（不協和度曲線の谷がどう変わるか） */
+function timbreNote(): string {
+  const t = player.engine.timbre;
+  if (t.id === "metal")
+    return "<br><br><b>音色＝鉄琴</b>：部分音が 1 : 2.76 : 5.40 : 8.93 と整数倍でないので、倍音がぴったり重なる音程がほとんどない。" +
+      "下段の曲線では 3:2 や 2:1 の谷が消え、代わりに <b>1.96</b>（= 5.40 ÷ 2.76）に谷ができる。<b>「協和＝単純な整数比」は、整数倍音を持つ音色だけの性質</b>（Sethares）。";
+  if (t.id === "theremin") return "<br><br><b>音色＝テルミン</b>：倍音がほとんど無いので、谷は浅い。唸りは基音どうしが近い時（短二度など）にだけ強く出る。";
+  return "<br><br><b>音色＝倍音列</b>：整数倍音 8 本。2:1、3:2、4:3、5:4… に深い谷ができる、教科書どおりの曲線。";
+}
+
 function renderControls() {
   controls.replaceChildren();
   if (mode === "chord") {
@@ -121,7 +132,7 @@ function renderControls() {
     controls.append(h("h2", {}, "和音"), qs);
     note.innerHTML =
       "上段の縦線は各音の倍音（1 倍, 2 倍, 3 倍…）。<b>白い輪</b> は倍音がぴったり重なった所、<b>ちらつく弧</b> は近すぎて唸る所。<br>" +
-      "純正律にすると輪が増え、ちらつきが消える。平均律では長三度 (5:4) の倍音がわずかにずれて唸る。";
+      "純正律にすると輪が増え、ちらつきが消える。平均律では長三度 (5:4) の倍音がわずかにずれて唸る。" + timbreNote();
   } else if (mode === "progression") {
     const ps = select(
       "進行",
@@ -133,7 +144,7 @@ function renderControls() {
     const tempo = h("input", { type: "range", min: "0.6", max: "3", step: "0.1", value: String(player.seq.secondsPerBeat) });
     tempo.addEventListener("input", () => player.setTempo(Number(tempo.value)));
     controls.append(h("div", { class: "hl-toolbar" }, ps.el, key.el, h("label", { class: "hl-field" }, "1 和音の秒数", tempo)));
-    note.innerHTML = "和音が変わるたびに、倍音の重なり方と下段の点（各音程の不協和度）が動く。<br>V7 で唸りが増え、I で静まる ＝ <b>緊張と解決</b>。";
+    note.innerHTML = "和音が変わるたびに、倍音の重なり方と下段の点（各音程の不協和度）が動く。<br>V7 で唸りが増え、I で静まる ＝ <b>緊張と解決</b>。" + timbreNote();
   } else {
     const slider = h("input", { type: "range", min: "0", max: "1", step: "0.0005", value: String(Math.log(sweepRatio) / Math.log(2.05)), style: "width:100%" });
     const snap = h("div", { class: "hl-steps" });
@@ -147,16 +158,17 @@ function renderControls() {
     controls.append(h("h2", {}, "2 音目の比 r（C4 に対して）"), slider, snap);
     note.innerHTML =
       "スライダーで 2 音目を連続的に動かすと、<b>単純な整数比</b> の所でだけ唸りが消えて澄む。<br>" +
-      "下段の曲線の谷がそれ。谷の深さは比の単純さ（分母・分子の小ささ）に比例する。";
+      "下段の曲線の谷がそれ。谷の深さは比の単純さ（分母・分子の小ささ）に比例する。音程スイープは常に持続音で鳴らす。" + timbreNote();
   }
 }
 
 function setSweep(r: number, slider: HTMLInputElement | null) {
   sweepRatio = r;
   if (slider) slider.value = String(Math.log(r) / Math.log(2.05));
-  if (sweepPlaying) player.engine.play(sweepFreqs(), { glide: 0.03 });
+  if (sweepPlaying) player.engine.play(sweepFreqs(), { glide: 0.03, strike: false, decay: false });
 }
 
+onSoundSettings(() => renderControls());
 player.onChange(() => {
   if (mode !== "sweep") play.set(player.playing);
 });
@@ -169,11 +181,12 @@ function fx(f: number, W: number): number {
   return ((Math.log2(f) - L2MIN) / (L2MAX - L2MIN)) * W;
 }
 
-let curveCache: { f0: number; pts: { r: number; d: number }[]; max: number } | null = null;
+let curveCache: { f0: number; timbre: string; pts: { r: number; d: number }[]; max: number } | null = null;
 function getCurve(f0: number) {
-  if (!curveCache || Math.abs(curveCache.f0 - f0) > 0.01) {
-    const pts = dissonanceCurve(f0, 500, 1, 2.05, HARMONICS);
-    curveCache = { f0, pts, max: Math.max(...pts.map((p) => p.d)) };
+  const timbre = player.engine.timbre;
+  if (!curveCache || Math.abs(curveCache.f0 - f0) > 0.01 || curveCache.timbre !== timbre.id) {
+    const pts = timbreDissonanceCurve(f0, timbre, 500, 1, 2.05);
+    curveCache = { f0, timbre: timbre.id, pts, max: Math.max(...pts.map((p) => p.d)) };
   }
   return curveCache;
 }
@@ -269,7 +282,11 @@ function drawSpectrum(freqs: number[], level: number, t: number, playing: boolea
   ctx.lineTo(W, base);
   ctx.stroke();
 
-  const partials = chordPartials(freqs, HARMONICS, 0.88);
+  // 音色の部分音（打鍵モードでは打鍵からの経過時間で減衰させる）
+  const st = player.engine.stateAt();
+  const timbre = player.engine.timbre;
+  const decaying = mode !== "sweep" && st.decaying && playing;
+  const partials = timbreChordPartials(freqs, timbre, st.sinceStrike, decaying);
   const inter = partialInteractions(partials, 6);
 
   // 衝突（唸り）：2 本の倍音の間の弧。唸り周波数で明滅
@@ -309,9 +326,10 @@ function drawSpectrum(freqs: number[], level: number, t: number, playing: boolea
     ctx.arc(x, y, p.harmonic === 1 ? 4 : 2.6, 0, Math.PI * 2);
     ctx.fill();
     if (p.harmonic <= 6) {
+      const ratio = timbre.partials[p.harmonic - 1]!.ratio;
       ctx.fillStyle = "rgba(232,235,242,0.55)";
       ctx.font = "10px monospace";
-      ctx.fillText(String(p.harmonic), x, y - 8);
+      ctx.fillText(Number.isInteger(ratio) ? String(ratio) : ratio.toFixed(2), x, y - 8);
     }
   }
 
@@ -378,6 +396,23 @@ function drawCurve(freqs: number[], dt: number) {
     ctx.fillText(l, x, H - padB + 26);
   }
 
+  // 音色ごとの谷（極小）
+  const span = max;
+  const minima = curveMinima(pts, 6).filter((m) => m.depth > span * 0.02 && m.r > 1.01);
+  ctx.font = "10px monospace";
+  for (const m of minima) {
+    const x = rx(m.r);
+    ctx.strokeStyle = "rgba(123,224,176,0.5)";
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, dy(m.d));
+    ctx.lineTo(x, H - padB);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(123,224,176,0.95)";
+    ctx.fillText(m.r.toFixed(3), x, dy(m.d) + 14);
+  }
+
   // 曲線
   ctx.beginPath();
   pts.forEach((p, i) => (i ? ctx.lineTo(rx(p.r), dy(p.d)) : ctx.moveTo(rx(p.r), dy(p.d))));
@@ -410,7 +445,7 @@ function drawCurve(freqs: number[], dt: number) {
   }
 
   // 和音全体の不協和度バー
-  const total = chordDissonance(freqs, HARMONICS);
+  const total = timbreDissonance(freqs, player.engine.timbre);
   shownDiss = damp(shownDiss, total, 8, dt);
   const barW = Math.min(160, W * 0.3);
   ctx.fillStyle = "rgba(255,255,255,0.08)";
