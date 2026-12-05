@@ -6,6 +6,14 @@ import { createCanvas, h, loop, pcColor } from "@harmonia/ui";
 
 const APPS = [
   {
+    id: "learn",
+    no: "◎",
+    title: "学ぶ（はじめにここから）",
+    math: "log₂ f → p/q → 4:5:6 → T/S/D → Σ|Δ|",
+    text: "6 ステップのガイド。周波数・比・平均律・三和音・機能・進行を、▶ で鳴らしながら波形で確かめる。",
+    pc: 5,
+  },
+  {
     id: "spectrum",
     no: "①",
     title: "倍音スペクトル",

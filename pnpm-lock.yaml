@@ -42,6 +42,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
 
+  apps/learn:
+    dependencies:
+      '@harmonia/audio':
+        specifier: workspace:*
+        version: link:../../packages/audio
+      '@harmonia/theory':
+        specifier: workspace:*
+        version: link:../../packages/theory
+      '@harmonia/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+
   apps/lissajous:
     dependencies:
       '@harmonia/audio':

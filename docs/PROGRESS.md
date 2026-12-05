@@ -25,7 +25,7 @@
 | T12 | `packages/theory`：DFT 係数・P/L/R・声部連結距離 | T03 | claude-A | review（T03 に同梱） |
 | T13 | `apps/tonnetz`：被覆平面＋3D トーラス、P/L/R 操作、経路 | T12 | claude-A | review |
 | T14 | `apps/progression`：和音空間、根音の五度圏、DFT、緊張度、ローマ数字入力 | T07,T12,T13 | claude-A | review |
-| T15 | 学習モード（6 ステップのガイド付きツアー） | T14 | | todo |
+| T15 | 学習モード `apps/learn`（6 ステップ：対数・比・平均律・4:5:6・機能・経路。波形と数直線と緊張度） | T14 | claude-A | review |
 | T16 | WASM 合成の実機確認（Safari / Firefox で `harmonia synth backend: wasm` がコンソールに出るか、音質が JS 版と同じか）。Chrome は CI スモークテストで確認済み | T02 | | todo |
 | T17 | 不協和度・DFT の計算を WASM 側に寄せる（spectrum の曲線、progression の時系列）。速度比較して効果があれば | T16 | | todo |
 | T18 | iOS Safari での動作確認（AudioContext resume、WebGPU 非対応時のフォールバック、タッチ操作） | T02 | | todo |
@@ -48,6 +48,8 @@
 - 「あなたの進行」を URL に埋めて共有（例 `?p=I-vi-IV-V&key=0`）。
 
 ## 作業ログ（新しいものを上に）
+
+- 2026-12-06 / claude-A：T15 `apps/learn` を追加（入口ページの先頭、全ページのナビにも追加）。スモークテスト対象に含めた。
 
 - 2026-12-06 / claude-A：PR #1 を作成。CI（cargo test → WASM ビルド 42KB → typecheck → test → build → スモークテスト）が成功し、ヘッドレス Chrome で全アプリの合成が WASM で動くことを確認。CI の成果物（site）は artifact でダウンロードできる。
 - 2026-12-06 / claude-A：T01〜T14 を統合ブランチ `agent/v0.1` に実装（タスクごとに 1 コミット）。TS テスト 28 件・Rust テスト 10 件が通過。各アプリを Playwright＋Chrome で開き、再生・操作・スクリーンショットとモバイル幅（400px）で確認。WebGPU はヘッドレスのスクリーンショットに写らないため、GPU テクスチャを読み戻して描画を確認（明るいピクセル約 1 万）。申し送り：Pages の有効化と PR のマージ、T16（WASM 実機確認）が最優先。

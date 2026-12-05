@@ -59,6 +59,7 @@ export interface AppShell {
 }
 
 export const APPS = [
+  { id: "learn", name: "学ぶ" },
   { id: "spectrum", name: "① 倍音スペクトル" },
   { id: "lissajous", name: "② リサージュ" },
   { id: "chroma-clock", name: "③ クロマ時計" },
