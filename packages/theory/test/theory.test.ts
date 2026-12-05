@@ -84,6 +84,11 @@ describe("chords", () => {
     expect(parseRoman("ii7", 0).name).toBe("Dm7");
     expect(parseRoman("IM7", 0).name).toBe("CM7");
     expect(parseRoman("V", 0).func).toBe("D");
+    expect(parseRoman("ii7", 0).func).toBe("S");
+    // 調の外の和音には機能を付けない
+    expect(parseRoman("III7", 0).func).toBeNull();
+    expect(parseRoman("v7", 0).func).toBeNull();
+    expect(parseRoman("I7", 0).func).toBeNull();
   });
   it("just ratios match intervals", () => {
     for (const id of ["maj", "min", "7"]) {
@@ -202,5 +207,34 @@ describe("tonnetz", () => {
 describe("presets", () => {
   it("all presets build in C", () => {
     for (const p of PRESETS) expect(p.build(0).length).toBeGreaterThan(2);
+  });
+});
+
+describe("more presets", () => {
+  it("every preset builds in every key and has a category", () => {
+    for (const p of PRESETS) {
+      expect(p.category).toBeTruthy();
+      for (let k = 0; k < 12; k++) expect(p.build(k).length).toBeGreaterThanOrEqual(2);
+    }
+    expect(new Set(PRESETS.map((p) => p.id)).size).toBe(PRESETS.length);
+  });
+  it("tritone substitution shares the 3rd and 7th of V7", () => {
+    const steps = PRESETS.find((p) => p.id === "tritone-sub")!.build(0);
+    const g7 = parseRoman("V7", 0).pcs;
+    const db7 = steps[1]!.chord.pcs;
+    expect(db7.filter((x) => g7.includes(x)).sort((a, b) => a - b)).toEqual([5, 11]);
+  });
+  it("dominant cycle visits all 12 roots", () => {
+    const steps = PRESETS.find((p) => p.id === "dominant-cycle")!.build(0);
+    expect(new Set(steps.map((s) => s.chord.root)).size).toBe(12);
+  });
+  it("autumn-leaves type descends by (diatonic) fifths", () => {
+    const r = PRESETS.find((p) => p.id === "autumn")!.build(0).map((s) => s.chord.root);
+    for (let i = 1; i < r.length; i++) expect([5, 6]).toContain(mod12(r[i]! - r[i - 1]!));
+  });
+  it("marusa: III7 is the dominant of vi", () => {
+    const s = PRESETS.find((p) => p.id === "marusa")!.build(0);
+    expect(s[1]!.chord.name).toBe("E7");
+    expect(s[2]!.chord.name).toBe("Am7");
   });
 });

@@ -165,7 +165,7 @@ function renderControls() {
   } else {
     const ps = select(
       "進行",
-      PRESETS.map((p) => ({ value: p.id, label: p.name })),
+      PRESETS.map((p) => ({ value: p.id, label: p.name, group: p.category })),
       player.presetId,
       (v) => {
         player.setPreset(v);
