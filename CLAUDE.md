@@ -54,7 +54,7 @@ harmonia-lab/
 
 - **パッケージマネージャは pnpm**（npm/yarn は使わない）。
 - フロントエンド：Vite + TypeScript（strict）。フレームワークは必要になるまで入れない（決めたら `DECISIONS.md` へ）。
-- DSP：Rust → WASM（`wasm-pack` / `wasm-bindgen`）。重い計算・音声合成はここ。
+- DSP：Rust → WASM（`cargo build --target wasm32-unknown-unknown`、C ABI）。重い計算・音声合成はここ。
 - 音声：AudioWorklet 内で WASM を実行。
 - 描画：WebGPU を第一、WebGL2 / Canvas2D をフォールバック。
 - **SharedArrayBuffer は使わない**（GitHub Pages で COOP/COEP を設定できないため）。音声→描画のデータは `MessagePort` + リングバッファで渡す。
