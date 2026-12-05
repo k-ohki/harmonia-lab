@@ -20,6 +20,8 @@ importers:
 
   apps/home: {}
 
+  packages/theory: {}
+
 packages:
 
   '@jridgewell/resolve-uri@3.1.3':
