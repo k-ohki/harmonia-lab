@@ -1,0 +1,11 @@
+[package]
+name = "harmonia-dsp"
+version = "0.1.0"
+edition = "2021"
+description = "harmonia-lab の DSP（加算合成・不協和度・ピッチクラス DFT）。依存なし、C ABI で WASM に公開する。"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]

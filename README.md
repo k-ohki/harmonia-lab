@@ -10,4 +10,17 @@
 
 技術：TypeScript / Vite / pnpm、Rust → WASM、AudioWorklet、WebGPU。
 
+## 開発
+
+```bash
+pnpm install
+pnpm --filter @harmonia/chroma-clock dev   # 各アプリを個別に開発
+pnpm test                                   # packages/theory のテスト
+cargo test --workspace                      # Rust（DSP）のテスト
+bash scripts/build-wasm.sh                  # WASM をビルド（任意。無ければ JS 合成で動く）
+pnpm build                                  # 全アプリをビルドして site/ にまとめる
+```
+
+新しいアプリは `scripts/new-app.sh <id> "<タイトル>"` で雛形を作れます。
+
 開発に参加する人と AI エージェントは、まず [`CLAUDE.md`](./CLAUDE.md) を読んでください。
