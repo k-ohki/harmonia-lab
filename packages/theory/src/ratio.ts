@@ -58,6 +58,22 @@ export function approximateRatio(x: number, maxDen = 32): Ratio {
 }
 
 /**
+ * 許容誤差 tolCents 以内で「最も単純な」比（分母が最小のもの）。
+ * 例：12 平均律の長三度 1.2599 → 5:4（+13.7¢）。見つからなければ連分数近似。
+ */
+export function simplestRatio(x: number, tolCents = 15, maxDen = 64): Ratio {
+  for (let q = 1; q <= maxDen; q++) {
+    const p = Math.round(x * q);
+    if (p <= 0) continue;
+    if (Math.abs(1200 * Math.log2(x / (p / q))) <= tolCents) {
+      const g = gcd(p, q);
+      return { p: p / g, q: q / g };
+    }
+  }
+  return approximateRatio(x, maxDen);
+}
+
+/**
  * Tenney 高さ log2(p·q)：比の「複雑さ」。小さいほど単純（協和的）。
  */
 export function tenneyHeight(r: Ratio): number {

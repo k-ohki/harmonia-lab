@@ -20,6 +20,7 @@ import {
   pcToLattice,
   PRESETS,
   PYTHAGOREAN_COMMA,
+  simplestRatio,
   smoothVoiceLeading,
   toIntegerRatios,
   transpose,
@@ -61,6 +62,10 @@ describe("ratio", () => {
     expect(approximateRatio(2 ** (7 / 12), 16)).toEqual({ p: 3, q: 2 });
     expect(approximateRatio(2 ** (4 / 12), 8)).toEqual({ p: 5, q: 4 });
     expect(approximateRatio(2 ** (5 / 12), 8)).toEqual({ p: 4, q: 3 });
+  });
+  it("simplestRatio prefers simple ratios within tolerance", () => {
+    expect(simplestRatio(2 ** (4 / 12))).toEqual({ p: 5, q: 4 });
+    expect(simplestRatio(45 / 32, 0.5)).toEqual({ p: 45, q: 32 });
   });
   it("major triad is 4:5:6", () => {
     expect(toIntegerRatios([{ p: 1, q: 1 }, { p: 5, q: 4 }, { p: 3, q: 2 }])).toEqual([4, 5, 6]);

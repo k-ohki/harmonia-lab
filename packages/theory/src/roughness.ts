@@ -84,6 +84,7 @@ export function dissonanceCurve(
  * 倍音同士の「一致」と「衝突」を列挙（可視化用）。
  * coincide: 周波数がほぼ一致（|cents| < tolCents）
  * clash:    臨界帯域内で近接し、不協和度への寄与が大きい
+ *           （振幅で正規化した値 d / min(a1, a2) が clashThreshold を超える。最大値は約 0.18）
  */
 export interface PartialInteraction {
   a: Partial;
@@ -94,7 +95,7 @@ export interface PartialInteraction {
   strength: number;
 }
 
-export function partialInteractions(partials: readonly Partial[], tolCents = 8, clashThreshold = 0.05): PartialInteraction[] {
+export function partialInteractions(partials: readonly Partial[], tolCents = 8, clashThreshold = 0.11): PartialInteraction[] {
   const out: PartialInteraction[] = [];
   for (let i = 0; i < partials.length; i++) {
     for (let j = i + 1; j < partials.length; j++) {
@@ -107,7 +108,7 @@ export function partialInteractions(partials: readonly Partial[], tolCents = 8, 
         out.push({ a, b, kind: "coincide", beat, strength: Math.min(a.amp, b.amp) });
       } else {
         const d = pairDissonance(a.freq, b.freq, a.amp, b.amp);
-        if (d > clashThreshold) out.push({ a, b, kind: "clash", beat, strength: d });
+        if (d / Math.min(a.amp, b.amp) > clashThreshold) out.push({ a, b, kind: "clash", beat, strength: d });
       }
     }
   }
