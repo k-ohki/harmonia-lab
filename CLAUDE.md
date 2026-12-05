@@ -58,6 +58,8 @@ harmonia-lab/
 - 音声：AudioWorklet 内で WASM を実行。
 - 描画：WebGPU を第一、WebGL2 / Canvas2D をフォールバック。
 - **SharedArrayBuffer は使わない**（GitHub Pages で COOP/COEP を設定できないため）。音声→描画のデータは `MessagePort` + リングバッファで渡す。
+- WASM：`scripts/build-wasm.sh` が `packages/audio/src/wasm/` に置く（git 管理外）。無ければ JS 合成で動く（ADR-009）。wasm-bindgen は使わない（ADR-008）。
+- 再生状態は `ChordPlayer`（`packages/audio`）に集約。描画は毎フレーム `player.current()` を読む（ADR-010）。新しいアプリは `scripts/new-app.sh` で作る。
 - Rust ビルドは **sccache** を使い、`target-dir` をワークスペースで共有。CI でも pnpm store / cargo / sccache をキャッシュする。
 - 依存の追加・バージョン変更・ビルド方式の変更は勝手にしない。必要なら `DECISIONS.md` に提案を書き、人間の承認を得る。ビルドや取得が失敗したら、回避策に勝手に切り替えず原因を報告する。
 
