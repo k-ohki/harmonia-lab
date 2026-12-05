@@ -2,15 +2,19 @@
 
 音楽理論を **周波数比** と **Z₁₂ の幾何** で可視化し、演奏しながら学ぶ Web アプリ群です。
 
-**🌐 サイト：https://k-ohki.github.io/harmonia-lab/**（まずは「学ぶ」から）
+🌐 **サイト：[k-ohki.github.io/harmonia-lab](https://k-ohki.github.io/harmonia-lab/)**（まずは [学ぶ](https://k-ohki.github.io/harmonia-lab/learn/) から）
 
 > 本プロジェクトは個人的な学習・趣味のプロジェクトです。所属する組織とは関係がなく、内容の正確さや継続的な保守は保証しません。
 
-- ① spectrum：倍音の重なりと不協和度
-- ② lissajous：位相空間の閉曲線（WebGPU）
-- ③ chroma-clock：二面体群 D₁₂ と五度圏
-- ④ tonnetz：トーラス上の三和音と P / L / R
-- ⑥ progression：和音空間の軌跡と緊張度
+| ページ | 内容 |
+|---|---|
+| [学ぶ](https://k-ohki.github.io/harmonia-lab/learn/) | 鍛冶屋のハンマーの伝説から始まる 6 ステップのガイド |
+| [① 倍音スペクトル](https://k-ohki.github.io/harmonia-lab/spectrum/) | 倍音の重なりと不協和度、音色で変わる協和 |
+| [② リサージュ](https://k-ohki.github.io/harmonia-lab/lissajous/) | 位相空間の閉曲線（WebGPU） |
+| [③ クロマ時計](https://k-ohki.github.io/harmonia-lab/chroma-clock/) | 二面体群 D₁₂ と五度圏 |
+| [④ トネッツ](https://k-ohki.github.io/harmonia-lab/tonnetz/) | トーラス上の三和音と P / L / R |
+| [⑥ 進行](https://k-ohki.github.io/harmonia-lab/progression/) | 和音空間の軌跡と緊張度 |
+| [⑦ 純正の和声](https://k-ohki.github.io/harmonia-lab/pure-harmony/) | 適応純正律とコンマ・ポンプ |
 
 技術：TypeScript / Vite / pnpm、Rust → WASM、AudioWorklet、WebGPU。
 
