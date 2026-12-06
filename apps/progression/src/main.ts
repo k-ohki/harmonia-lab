@@ -1,5 +1,5 @@
 /**
- * ⑥ 進行 — コード進行を「空間内の軌道」と「緊張の山と谷」として見る。
+ * 進行 — コード進行を「空間内の軌道」と「緊張の山と谷」として見る。
  *
  *  左：3 声の和音空間（Tymoczko）。断面の三角形 = 隣り合う声部の間隔 (b−a, c−b, 12−(c−a)) の重心座標、
  *      高さ = 3 声の平均音高。増三和音 (4,4,4) が中心、長・短三和音はそのすぐ近く。
@@ -42,7 +42,7 @@ import {
 const player = new ChordPlayer();
 player.setMode("progression");
 player.setPreset("cadence");
-const shell = createShell({ title: "⑥ 進行", subtitle: "進行 = 和音空間の軌道、機能 = 緊張の山と谷", current: "progression" });
+const shell = createShell({ title: "進行", subtitle: "進行 = 和音空間の軌道、機能 = 緊張の山と谷", current: "progression" });
 
 // ------------------------------------------------------------------ toolbar
 const play = playButton((on) => player.toggle(on));

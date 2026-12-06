@@ -1,5 +1,5 @@
 /**
- * ⑧ 群論ミュージック・クリエイター — 群の作用でコード進行を、モチーフのクラインの四元群による変形で旋律を、
+ * 群論ミュージック・クリエイター — 群の作用でコード進行を、モチーフのクラインの四元群による変形で旋律を、
  * ユークリッド・リズムでビートを生成し、切れ目なく流す。ダンス・歌もの・ヒーリング・オルゴール・ファミコン。
  */
 import {
@@ -29,6 +29,8 @@ import {
   midiName,
   mod12,
   pcName,
+  SCALE_LABELS,
+  type ScaleId,
 } from "@harmonia/theory";
 import { createCanvas, createShell, h, loop, pcColor, playButton, select } from "@harmonia/ui";
 import { FAMILY_LABELS, GENRES } from "./genres.ts";
@@ -48,7 +50,7 @@ song.decide = (s) => {
 };
 
 const shell = createShell({
-  title: "⑧ 群論ミュージック・クリエイター",
+  title: "ミュージック・クリエイター",
   subtitle: "進行 = 群の語、旋律 = モチーフの V₄ 変形、ビート = ユークリッド・リズム。ダンスからオルゴール・ファミコンまで切れ目なく生成する",
   current: "dj",
 });
@@ -70,6 +72,12 @@ const genreSel = select(
     renderTracks();
   },
 );
+const scaleSel = select(
+  "旋律の音階",
+  [{ value: "", label: "ジャンルの既定" }, ...(Object.keys(SCALE_LABELS) as ScaleId[]).map((id) => ({ value: id, label: SCALE_LABELS[id] }))],
+  "",
+  (v) => song.setScale(v ? (v as ScaleId) : null),
+);
 const djSel = select(
   "DJ",
   [
@@ -87,7 +95,7 @@ function slider(label: string, get: () => number, set: (v: number) => void) {
 const energyS = slider("エネルギー", () => song.macro.energy, (v) => song.setMacro({ energy: v }));
 const complexS = slider("複雑さ（生成元の多様さ）", () => song.macro.complexity, (v) => song.setMacro({ complexity: v }));
 const tensionS = slider("緊張（調の外・七の和音）", () => song.macro.tension, (v) => song.setMacro({ tension: v }));
-shell.toolbar.append(play.el, genreSel.el, djSel.el, energyS.el, complexS.el, tensionS.el);
+shell.toolbar.append(play.el, genreSel.el, scaleSel.el, djSel.el, energyS.el, complexS.el, tensionS.el);
 shell.toolbar.append(soundControls());
 
 // ------------------------------------------------------------------ 楽器（内蔵のレシピ）
