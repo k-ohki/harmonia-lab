@@ -139,3 +139,10 @@ a:hover { text-decoration: underline; }
 .hl-toc-tool:hover { background: #1c2030; }
 .hl-toc-used { font-size: 11px; color: var(--muted); font-family: var(--mono); }
 @media (max-width: 600px) { .hl-toc-layer { grid-template-columns: 1fr; } }
+
+/* 予想問題 */
+.hl-quiz-result { margin-top: 8px; font-size: 14px; line-height: 1.7; color: var(--muted); }
+.hl-quiz-result b { color: var(--text); }
+.hl-step.right { border-color: #7be0b0; color: #7be0b0; }
+.hl-step.wrong { border-color: #ff7a85; color: #ff7a85; text-decoration: line-through; }
+.hl-step:disabled { cursor: default; }
