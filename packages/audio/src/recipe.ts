@@ -14,8 +14,8 @@
  * }
  */
 
-export type RecipeSlot = "kick" | "snare" | "clap" | "hatC" | "hatO" | "perc" | "bass" | "chord";
-export const RECIPE_SLOTS: readonly RecipeSlot[] = ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chord"];
+export type RecipeSlot = "kick" | "snare" | "clap" | "hatC" | "hatO" | "perc" | "bass" | "chord" | "lead" | "arp";
+export const RECIPE_SLOTS: readonly RecipeSlot[] = ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chord", "lead", "arp"];
 
 export interface RecipePartial {
   ratio: number;
@@ -34,6 +34,21 @@ export interface PartialsLayer {
   amp?: number;
 }
 
+/** 基本波形（ファミコン風の矩形波・三角波など）。帯域制限はしない（チップチューンらしい荒さ） */
+export interface WaveLayer {
+  type: "wave";
+  shape: "pulse" | "triangle" | "saw" | "sine";
+  /** 矩形波のデューティ比（0.125 / 0.25 / 0.5 がファミコンの 3 種） */
+  duty?: number;
+  /** 基準周波数に対する比 */
+  ratio?: number;
+  amp: number;
+  /** 減衰の時定数（0 = 持続） */
+  decay: number;
+  /** 4 ビット風に振幅を量子化する段数（0 で無効。ファミコンの三角波は 16 段） */
+  steps?: number;
+}
+
 export interface NoiseLayer {
   type: "noise";
   amp: number;
@@ -49,8 +64,10 @@ export interface SoundRecipe {
   duration: number;
   /** 部分音の比の基準周波数。音程つきのスロット（bass・chord）ではこれが「この音の高さ」 */
   baseHz: number;
-  layers: (PartialsLayer | NoiseLayer)[];
+  layers: (PartialsLayer | NoiseLayer | WaveLayer)[];
   attack?: number;
+  /** 持続音（パッドなど）：再生時に後半をループして、音符の長さだけ鳴らし続ける */
+  sustain?: boolean;
   /** 0..1：tanh による歪み */
   drive?: number;
   /** 正規化後のピーク（0..0.95） */
@@ -67,7 +84,7 @@ export function validateRecipe(input: unknown): SoundRecipe | null {
   const o = input as Record<string, unknown>;
   const slot = RECIPE_SLOTS.includes(o.slot as RecipeSlot) ? (o.slot as RecipeSlot) : null;
   if (!slot || !Array.isArray(o.layers)) return null;
-  const layers: (PartialsLayer | NoiseLayer)[] = [];
+  const layers: (PartialsLayer | NoiseLayer | WaveLayer)[] = [];
   for (const l of o.layers.slice(0, 4)) {
     if (!l || typeof l !== "object") continue;
     const L = l as Record<string, unknown>;
@@ -84,6 +101,16 @@ export function validateRecipe(input: unknown): SoundRecipe | null {
       const fm = L.fm as Record<string, unknown> | undefined;
       if (fm && typeof fm === "object") layer.fm = { ratio: clamp(fm.ratio, 0.05, 20, 1), index: clamp(fm.index, 0, 20, 1), decay: clamp(fm.decay, 0, 8, 0.3) };
       layers.push(layer);
+    } else if (L.type === "wave" && ["pulse", "triangle", "saw", "sine"].includes(L.shape as string)) {
+      layers.push({
+        type: "wave",
+        shape: L.shape as WaveLayer["shape"],
+        duty: clamp(L.duty, 0.05, 0.95, 0.5),
+        ratio: clamp(L.ratio, 0.125, 16, 1),
+        amp: clamp(L.amp, 0, 1, 0.6),
+        decay: clamp(L.decay, 0, 8, 0),
+        steps: Math.round(clamp(L.steps, 0, 64, 0)),
+      });
     } else if (L.type === "noise") {
       const layer: NoiseLayer = { type: "noise", amp: clamp(L.amp, 0, 1, 0.5), attack: clamp(L.attack, 0, 1, 0.001), decay: clamp(L.decay, 0.001, 8, 0.1) };
       const f = L.filter as Record<string, unknown> | undefined;
@@ -104,6 +131,7 @@ export function validateRecipe(input: unknown): SoundRecipe | null {
     attack: clamp(o.attack, 0, 0.5, 0.002),
     drive: clamp(o.drive, 0, 1, 0),
     gain: clamp(o.gain, 0.05, 0.95, 0.9),
+    sustain: o.sustain === true,
     description: typeof o.description === "string" ? o.description.slice(0, 200) : undefined,
   };
 }
@@ -158,6 +186,21 @@ export function renderRecipe(r: SoundRecipe, sr: number): Float32Array {
         }
         out[i]! += la * s;
       }
+    } else if (L.type === "wave") {
+      const f = r.baseHz * (L.ratio ?? 1);
+      if (f > sr * 0.45) continue;
+      let ph = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        ph = (ph + f / sr) % 1;
+        let v: number;
+        if (L.shape === "pulse") v = ph < (L.duty ?? 0.5) ? 1 : -1;
+        else if (L.shape === "triangle") v = 1 - 4 * Math.abs(ph - 0.5);
+        else if (L.shape === "saw") v = 2 * ph - 1;
+        else v = Math.sin(tau * ph);
+        if (L.steps) v = Math.round(v * (L.steps / 2)) / (L.steps / 2);
+        out[i]! += L.amp * (L.decay > 0 ? Math.exp(-t / L.decay) : 1) * v;
+      }
     } else {
       const f = L.filter;
       let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
@@ -195,5 +238,16 @@ export function renderRecipe(r: SoundRecipe, sr: number): Float32Array {
 
 /** 音程つきのスロット（ベース・和音）か */
 export function isPitchedSlot(s: RecipeSlot): boolean {
-  return s === "bass" || s === "chord";
+  return s === "bass" || s === "chord" || s === "lead" || s === "arp";
+}
+
+/**
+ * 持続音のループ区間（秒）：基準周波数の周期の整数倍に合わせて、継ぎ目でクリックが出にくくする。
+ */
+export function sustainLoop(r: SoundRecipe): { start: number; end: number } | null {
+  if (!r.sustain) return null;
+  const period = 1 / r.baseHz;
+  const start = Math.min(r.duration * 0.5, Math.max(0.05, (r.attack ?? 0) + 0.05));
+  const span = Math.floor((r.duration - start - 0.02) / period) * period;
+  return span > 0.05 ? { start, end: start + span } : null;
 }

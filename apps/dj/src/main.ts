@@ -221,7 +221,7 @@ function renderLibrary() {
           renderLibrary();
           renderUsage();
         });
-        const layers = r.layers.map((l) => (l.type === "partials" ? `部分音 ${l.partials.map((p) => p.ratio.toFixed(2)).join(":")}${l.fm ? " ＋FM" : ""}` : `ノイズ${l.filter ? `（${l.filter.type} ${Math.round(l.filter.hz)}Hz）` : ""}`)).join(" ／ ");
+        const layers = r.layers.map((l) => (l.type === "partials" ? `部分音 ${l.partials.map((p) => p.ratio.toFixed(2)).join(":")}${l.fm ? " ＋FM" : ""}` : l.type === "wave" ? `${l.shape}${l.shape === "pulse" ? ` ${Math.round((l.duty ?? 0.5) * 100)}%` : ""}` : `ノイズ${l.filter ? `（${l.filter.type} ${Math.round(l.filter.hz)}Hz）` : ""}`)).join(" ／ ");
         return h(
           "div",
           { class: "hl-panel", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px" },

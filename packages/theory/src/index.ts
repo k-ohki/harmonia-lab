@@ -11,3 +11,4 @@ export * from "./justLattice.ts";
 export * from "./timbre.ts";
 export * from "./euclid.ts";
 export * from "./groupProgression.ts";
+export * from "./melody.ts";

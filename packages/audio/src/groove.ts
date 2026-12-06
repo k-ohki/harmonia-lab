@@ -10,11 +10,15 @@ import { BASS_REF_HZ, DEFAULT_LENGTH, type DrumKind } from "./drums.ts";
 import { renderDrum } from "./dsp.ts";
 import { type SampleInfo, toAudioBuffer } from "./sampler.ts";
 
-export type Slot = DrumKind | "chord";
+export type Slot = DrumKind | "chord" | "lead" | "arp";
 export const DRUM_SLOTS: readonly DrumKind[] = ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass"];
 
 export interface SlotSource {
   buffer: AudioBuffer;
+  /** 持続音のループ区間（秒） */
+  loop?: { start: number; end: number } | null;
+  /** 音符の終わりの減衰（秒） */
+  release?: number;
   /** 音程のある音なら基本周波数（ベース・和音で再生速度を決める） */
   f0: number | null;
   /** 録音したサンプルか */
@@ -34,7 +38,7 @@ export class GrooveMachine {
   private noise: AudioBuffer;
   backend: "wasm" | "js" = "js";
   /** トラックごとの音量 */
-  levels: Record<Slot, number> = { kick: 1, snare: 0.7, clap: 0.6, hatC: 0.4, hatO: 0.35, perc: 0.45, bass: 0.8, chord: 0.6 };
+  levels: Record<Slot, number> = { kick: 1, snare: 0.7, clap: 0.6, hatC: 0.4, hatO: 0.35, perc: 0.45, bass: 0.8, chord: 0.55, lead: 0.6, arp: 0.4 };
 
   constructor(readonly ctx: AudioContext, destination: AudioNode = ctx.destination) {
     this.output = ctx.createGain();
@@ -92,10 +96,10 @@ export class GrooveMachine {
   }
 
   /** 合成した音（AI のレシピなど）をスロットに割り当てる。f0 は音程つきの場合の基準周波数 */
-  assignData(slot: Slot, data: Float32Array, sampleRate: number, f0: number | null) {
+  assignData(slot: Slot, data: Float32Array, sampleRate: number, f0: number | null, loop: { start: number; end: number } | null = null, release = 0.04) {
     const buf = this.ctx.createBuffer(1, Math.max(1, data.length), sampleRate);
     buf.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
-    this.sources.set(slot, { buffer: buf, f0, sample: null });
+    this.sources.set(slot, { buffer: buf, f0, sample: null, loop, release });
   }
 
   /** 内蔵音に戻す */
@@ -108,7 +112,7 @@ export class GrooveMachine {
   }
 
   private source(slot: Slot): SlotSource | null {
-    return this.sources.get(slot) ?? (slot === "chord" ? null : this.builtin.get(slot) ?? null);
+    return this.sources.get(slot) ?? (slot === "chord" || slot === "lead" || slot === "arp" ? null : this.builtin.get(slot as DrumKind) ?? null);
   }
 
   /** ドラムを鳴らす */
@@ -131,23 +135,35 @@ export class GrooveMachine {
     }
   }
 
-  /** 音程つきで鳴らす（ベース・サンプルの和音） */
-  note(slot: "bass" | "chord", time: number, freq: number, dur: number, velocity = 1) {
+  /** 音程つきで鳴らす（ベース・和音・メロディ・アルペジオ） */
+  note(slot: "bass" | "chord" | "lead" | "arp", time: number, freq: number, dur: number, velocity = 1) {
     const src = this.source(slot);
     if (!src) return;
     const f0 = src.f0 ?? 261.63;
     const node = this.ctx.createBufferSource();
     node.buffer = src.buffer;
-    node.playbackRate.value = freq / f0;
+    const rate = freq / f0;
+    node.playbackRate.value = rate;
+    if (src.loop) {
+      node.loop = true;
+      node.loopStart = src.loop.start;
+      node.loopEnd = src.loop.end;
+    }
+    const rel = src.release ?? 0.04;
     const g = this.ctx.createGain();
     const v = velocity * this.levels[slot];
     g.gain.setValueAtTime(v, time);
-    g.gain.setValueAtTime(v, time + Math.max(0.02, dur - 0.03));
-    g.gain.linearRampToValueAtTime(0, time + dur);
+    g.gain.setValueAtTime(v, time + Math.max(0.01, dur - 0.005));
+    g.gain.linearRampToValueAtTime(0, time + dur + rel);
     node.connect(g);
     g.connect(slot === "bass" ? this.bassFilter : this.duckBus);
     node.start(time);
-    node.stop(time + dur + 0.02);
+    node.stop(time + dur + rel + 0.02);
+  }
+
+  /** スロットに音があるか（lead・arp は割り当てたときだけ） */
+  has(slot: Slot): boolean {
+    return !!this.source(slot);
   }
 
   hasChordSample(): boolean {

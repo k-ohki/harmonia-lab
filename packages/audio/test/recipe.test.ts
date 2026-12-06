@@ -41,3 +41,32 @@ describe("sound recipes", () => {
     expect(Math.abs(1200 * Math.log2(p.f0 / 110))).toBeLessThan(5);
   });
 });
+
+import { INSTRUMENTS } from "../src/instruments.ts";
+import { magnitudeSpectrum } from "../src/analysis.ts";
+import { sustainLoop } from "../src/recipe.ts";
+
+describe("built-in instruments", () => {
+  it("all validate and render", () => {
+    for (const [id, r] of Object.entries(INSTRUMENTS)) {
+      const v = validateRecipe(r);
+      expect(v, id).not.toBeNull();
+      const d = renderRecipe(v!, SR);
+      expect(d.length).toBeGreaterThan(100);
+      expect(Math.max(...Array.from(d.subarray(0, 4000), Math.abs))).toBeGreaterThan(0.1);
+    }
+  });
+  it("25% pulse has no 4th harmonic (Fourier coefficient sin(πn/4)/n = 0)", () => {
+    const r = { ...INSTRUMENTS.chipPulse25!, baseHz: 375, duration: 1 }; // 48000/375 = 128 サンプル周期
+    const x = renderRecipe(validateRecipe(r)!, SR).subarray(0, 8192);
+    const mag = magnitudeSpectrum(x);
+    const bin = (h: number) => Math.round((375 * h * 8192) / SR);
+    expect(mag[bin(4)]!).toBeLessThan(0.05 * mag[bin(1)]!);
+    expect(mag[bin(2)]!).toBeGreaterThan(0.3 * mag[bin(1)]!);
+  });
+  it("sustain loop spans whole periods", () => {
+    const l = sustainLoop(validateRecipe(INSTRUMENTS.pad!)!)!;
+    const periods = (l.end - l.start) * 261.63;
+    expect(Math.abs(periods - Math.round(periods))).toBeLessThan(1e-6);
+  });
+});
