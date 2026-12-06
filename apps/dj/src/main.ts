@@ -127,9 +127,16 @@ const trackEditor = h("div", { class: "hl-readout", style: "font-size:12px" });
 rhythmPanel.append(trackEditor);
 shell.main.append(h("div", { class: "hl-grid2" }, cayleyPanel, rhythmPanel));
 
+const melodyPanel = h(
+  "section",
+  { class: "hl-panel" },
+  h("h2", {}, "旋律 ＝ モチーフ m にクラインの四元群 {e, I, R, RI} と音階上の移調 T_k を作用させて並べる"),
+);
+const melodyView = createCanvas(melodyPanel, { height: 190 });
+melodyPanel.append(h("div", { class: "hl-note", style: "font-size:12px" }, "I（反転）= 基準音を軸に上下を鏡映、R（逆行）= 時間を反転、RI = 両方。どの 2 つを続けても 4 つのどれかになり（閉じている）、どれも 2 回で元に戻る。◯ = 強拍で和音の構成音に寄せた音。"));
 const timelinePanel = h("section", { class: "hl-panel" }, h("h2", {}, "構成と和音"));
 const timelineView = createCanvas(timelinePanel, { height: 140 });
-shell.main.append(timelinePanel);
+shell.main.append(timelinePanel, melodyPanel);
 
 const djPanel = h("section", { class: "hl-panel" }, h("h2", {}, "DJ のひとこと"));
 const djLog = h("div", { class: "hl-note", style: "display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto" });
@@ -383,12 +390,80 @@ function renderWeights() {
 
 // ------------------------------------------------------------------ track editor
 function renderTracks() {
-  const lines: string[] = [];
+  trackEditor.replaceChildren();
   for (const [k, t] of Object.entries(song.tracks)) {
     const desc = t.hits ? `打点 {${t.hits.join(",")}} / ${t.n}` : `E(${t.k},${t.n})  回転 ${t.rot ?? 0}`;
-    lines.push(`${TRACK_LABEL[k] ?? k}`.padEnd(8, "　") + desc);
+    const btn = (label: string, title: string, f: () => void) => {
+      const b = h("button", { class: "hl-btn", type: "button", title, style: "padding:2px 8px;font-size:12px" }, label);
+      b.addEventListener("click", () => {
+        f();
+        renderTracks();
+      });
+      return b;
+    };
+    trackEditor.append(
+      h(
+        "div",
+        { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:2px 0" },
+        h("span", { style: "min-width:6em" }, TRACK_LABEL[k] ?? k),
+        h("span", { style: "min-width:11em" }, desc),
+        btn("k−", "打点を 1 つ減らす（ユークリッド・リズムに戻す）", () => editTrack(k, "k", -1)),
+        btn("k＋", "打点を 1 つ増やす（ユークリッド・リズムに戻す）", () => editTrack(k, "k", 1)),
+        btn("↻", "Z_n の回転（1 ステップ遅らせる）", () => editTrack(k, "rot", 1)),
+      ),
+    );
   }
-  trackEditor.textContent = lines.join("\n");
+  trackEditor.append(h("div", { class: "hl-note", style: "margin-top:4px" }, "ネックレスの点をタップすると打点を足し引きできる。中心のタップは回転。"));
+}
+
+/** トラックの編集：k の増減は最も均等な配置（ユークリッド・リズム）に戻す。回転は Z_n の作用 */
+function editTrack(k: string, what: "k" | "rot" | "toggle", arg: number) {
+  const t = song.tracks[k];
+  if (!t) return;
+  const pattern = t.hits ? Array.from({ length: t.n }, (_, j) => t.hits!.includes(j)) : euclid(t.k ?? 0, t.n, t.rot ?? 0);
+  let next: typeof t;
+  if (what === "k") {
+    const kk = Math.max(0, Math.min(t.n, pattern.filter(Boolean).length + arg));
+    next = { ...t, k: kk, rot: t.rot ?? 0, hits: undefined };
+  } else if (what === "rot") {
+    if (t.hits) next = { ...t, hits: t.hits.map((j) => (j + arg) % t.n).sort((a, b) => a - b) };
+    else next = { ...t, rot: ((t.rot ?? 0) + arg) % t.n };
+  } else {
+    pattern[arg] = !pattern[arg];
+    next = { ...t, hits: pattern.map((on, j) => (on ? j : -1)).filter((j) => j >= 0) };
+  }
+  song.tracks[k] = next;
+}
+
+rhythmView.canvas.addEventListener("pointerdown", (ev) => {
+  const r = rhythmView.canvas.getBoundingClientRect();
+  const px = ev.clientX - r.left;
+  const py = ev.clientY - r.top;
+  for (const c of necklaceLayout()) {
+    const d = Math.hypot(px - c.cx, py - c.cy);
+    if (d < c.R * 0.45) {
+      editTrack(c.k, "rot", 1);
+      renderTracks();
+      return;
+    }
+    if (Math.abs(d - c.R) < 16) {
+      const a = Math.atan2(py - c.cy, px - c.cx) + Math.PI / 2;
+      const j = Math.round((((a / (2 * Math.PI)) % 1) + 1) % 1 * c.n) % c.n;
+      editTrack(c.k, "toggle", j);
+      renderTracks();
+      return;
+    }
+  }
+});
+
+function necklaceLayout() {
+  const { width: W, height: H } = rhythmView;
+  const keys = Object.keys(song.tracks);
+  const cols = Math.min(keys.length, 4) || 1;
+  const rows = Math.ceil(keys.length / cols) || 1;
+  const cw = W / cols;
+  const ch = H / rows;
+  return keys.map((k, i) => ({ k, n: song.tracks[k]!.n, cx: (i % cols) * cw + cw / 2, cy: Math.floor(i / cols) * ch + ch / 2 + 6, R: Math.min(cw, ch) * 0.34 }));
 }
 
 const TRACK_LABEL: Record<string, string> = { kick: "キック", snare: "スネア", clap: "クラップ", hatC: "ハット", hatO: "オープン", perc: "パーカス", bass: "ベース", chords: "和音", arp: "アルペジオ", lead: "メロディ" };
@@ -656,6 +731,7 @@ loop((t) => {
   drawCayley(ev?.triad.name ?? null);
   drawRhythm(pos?.bar ?? 0, pos?.step ?? -1);
   drawTimeline(pos?.bar ?? 0, pos?.step ?? 0);
+  drawMelody(pos?.bar ?? 0, pos?.step ?? 0);
   void t;
 });
 
@@ -746,17 +822,11 @@ function isDiatonic(root: number, q: string): boolean {
 function drawRhythm(bar: number, step: number) {
   const { ctx, width: W, height: H } = rhythmView;
   ctx.clearRect(0, 0, W, H);
-  const keys = Object.keys(song.tracks);
-  const cols = Math.min(keys.length, 4);
-  const rows = Math.ceil(keys.length / cols);
-  const cw = W / cols;
-  const ch = H / rows;
+  void W;
+  void H;
   const spb = song.transport.stepsPerBar;
-  keys.forEach((k, i) => {
+  necklaceLayout().forEach(({ k, cx, cy, R }) => {
     const t = song.tracks[k]!;
-    const cx = (i % cols) * cw + cw / 2;
-    const cy = Math.floor(i / cols) * ch + ch / 2 + 6;
-    const R = Math.min(cw, ch) * 0.34;
     const p = t.hits ? Array.from({ length: t.n }, (_, j) => t.hits!.includes(j)) : euclid(t.k ?? 0, t.n, t.rot ?? 0);
     const idx = step >= 0 ? (bar * spb + step) % t.n : -1;
     ctx.strokeStyle = "rgba(255,255,255,0.12)";
@@ -857,3 +927,67 @@ void (async () => {
   renderLibrary();
 })();
 (globalThis as Record<string, unknown>).__harmoniaDj = song;
+
+function drawMelody(bar: number, step: number) {
+  const { ctx, width: W, height: H } = melodyView;
+  ctx.clearRect(0, 0, W, H);
+  const v = song.view;
+  const spb = song.transport.stepsPerBar;
+  const total = 8 * spb;
+  const x0 = 10;
+  const top = 22;
+  const bottom = H - 28;
+  const sx = (W - 20) / total;
+  ctx.font = "11px system-ui, sans-serif";
+  // 小節と和音
+  v.chords.forEach((c, b) => {
+    ctx.fillStyle = pcColor(c.root, 0.12);
+    ctx.fillRect(x0 + b * spb * sx, top, spb * sx - 2, bottom - top);
+    ctx.fillStyle = pcColor(c.root, 0.9);
+    ctx.fillText(c.name, x0 + b * spb * sx + 3, H - 12);
+  });
+  if (!v.notes.length) {
+    ctx.fillStyle = "rgba(139,147,167,0.9)";
+    ctx.fillText(song.g.melody ? "このセクションでは旋律を休む" : "このジャンルには旋律がない（歌もの・ヒーリング・オルゴール・ファミコンで鳴る）", x0 + 6, top + 20);
+  } else {
+    const lo = Math.min(...v.notes.map((n) => n.midi)) - 2;
+    const hi = Math.max(...v.notes.map((n) => n.midi)) + 2;
+    const y = (m: number) => bottom - ((m - lo) / (hi - lo)) * (bottom - top);
+    const rowH = Math.max(3, (bottom - top) / (hi - lo) - 1);
+    // モチーフの区切りと変形のラベル
+    const slot = spb / v.perBar;
+    for (let i = 0; i < 8 * v.perBar; i++) {
+      const [t, k] = v.plan[i % v.plan.length] ?? ["e", 0];
+      const x = x0 + i * slot * sx;
+      ctx.fillStyle = "rgba(255,255,255,0.15)";
+      ctx.fillRect(x, top - 4, 1, bottom - top + 4);
+      ctx.fillStyle = t === "e" ? "#aab2c5" : t === "I" ? "#7be0d0" : t === "R" ? "#ffb070" : "#ff7a85";
+      ctx.fillText(`${k ? `T${k}·` : ""}${t === "e" ? "" : `${t}·`}m`, x + 3, top - 8);
+    }
+    for (const n of v.notes) {
+      const x = x0 + n.step * sx;
+      const pc = mod12(n.midi);
+      ctx.fillStyle = pcColor(pc, 0.85);
+      ctx.fillRect(x, y(n.midi) - rowH / 2, Math.max(2, n.dur * sx - 2), rowH);
+      const strong = (n.step % spb) % (spb / 2) === 0;
+      const chord = v.chords[Math.floor(n.step / spb)];
+      if (strong && chord?.pcs.includes(pc)) {
+        ctx.strokeStyle = "#fff";
+        ctx.beginPath();
+        ctx.arc(x + 3, y(n.midi), rowH / 2 + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+  const rel = (bar - v.startBar) * spb + Math.max(0, step);
+  if (song.playing && rel >= 0 && rel < total) {
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(x0 + rel * sx, top, 2, bottom - top);
+  }
+  if (v.motif) {
+    ctx.fillStyle = "rgba(232,235,242,0.85)";
+    ctx.textAlign = "right";
+    ctx.fillText(`m = [${v.motif.degrees.join(", ")}]（音階上の度数）`, W - 10, H - 12);
+    ctx.textAlign = "left";
+  }
+}
