@@ -1,136 +1,188 @@
 /**
- * AI DJ：Claude がツールを使って次のセクションを決める。
+ * AI エージェント：自然言語で指示したときだけ動く（ずっと呼び続けない）。
  *
- * - 音は常にローカルで鳴り続ける。AI は「次のセクションの計画」だけを返し、セクションの頭で適用される。
- * - 現在のセクションが始まった時点で次の計画を頼むので、応答に 10〜20 秒かかっても間に合う。
- * - 間に合わない・拒否・制限のときはローカル DJ が代わりに決める（音は止まらない）。
+ * - 音は常にローカルで鳴り続ける。AI は「変更」だけを返す：音のレシピ（create_sound）、既存の音の割り当て、
+ *   セクションの予約（plan_sections）、いますぐの変更（apply_now）。
+ * - 音の設計には Claude Opus 5.5 を使う。作った音はライブラリに保存し、同じ指示はキャッシュから再生して AI を呼ばない。
+ * - 失敗しても音は止まらない（ローカル DJ が続ける）。
  * - アーティファクトとして開いたときはその機能で、それ以外（GitHub Pages）では利用者の API キーで Claude を呼ぶ（artifacts/claude-bridge.ts）。
  */
-import { GENERATOR_IDS, GENERATORS, type GeneratorId } from "@harmonia/theory";
-import { asBridgeError, type BridgeTool, claudeAvailable, getSample } from "../../../artifacts/claude-bridge.ts";
+import { RECIPE_SLOTS, type RecipeSlot, validateRecipe } from "@harmonia/audio";
+import { GENERATOR_IDS, type GeneratorId } from "@harmonia/theory";
+import { type BridgeTool, claudeAvailable, getSample } from "../../../artifacts/claude-bridge.ts";
 import { GENRES, type TrackSpec } from "./genres.ts";
-import type { Decision, SectionKind, Song, SongState } from "./song.ts";
-
-export const aiDjAvailable = claudeAvailable;
+import type { Decision, SectionKind, Song } from "./song.ts";
+import { addSound, cachedRun, hitRun, type LibrarySound, saveRun, sounds } from "./sounds.ts";
 
 const SECTIONS: SectionKind[] = ["intro", "build", "drop", "break", "outro"];
 const TRACKS = ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chords"];
 
-const SYSTEM = `あなたは「群論 DJ」のディスクジョッキーです。音楽は数学（群の作用とユークリッド・リズム）で生成されていて、あなたは次のセクションのパラメータだけを決めます。
-必ずツール plan_next_section を 1 回だけ呼んで計画を確定してください。必要なら先に get_state と list_options で状態と選択肢を確認できます。
+export const aiDjAvailable = claudeAvailable;
 
-方針：
-- 盛り上がりの弧を作る：ビルド（8 小節）の次はドロップ（16 小節）、ドロップの後はブレイクで休ませる、など。
-- 数十秒ごとに何か 1 つ変化を入れる（転調 modulate、周期モード cycle、ジャンル genre、ハイハットなどのユークリッド・リズム tracks、マクロ macro）。一度に変えすぎない。
-- message には、聴き手向けに「何を・なぜ」を数学の言葉で 1〜2 文（80 字程度）で書く。例：「周期モード ⟨T₄⟩：長三度ずつ 3 和音で 12 を 3 等分し、3 つの調を巡ります」。
-- 値の範囲：bars は 4〜32、bpm は 60〜190、macro の各値は 0〜1、weights の各値は 0〜4。`;
+/** 音の設計に使うモデル（ユーザー指定） */
+export const SOUND_MODEL = "claude-opus-5-5";
 
-export class AiDj {
-  private planned: Decision | null = null;
-  private inFlight = false;
-  private backoffUntil = 0;
-  private disabled = false;
+const RECIPE_HELP = `音のレシピ（JSON）：{"name":"短い名前","slot":"kick|snare|clap|hatC|hatO|perc|bass|chord","duration":秒(0.05〜4),"baseHz":基準周波数,
+"layers":[{"type":"partials","partials":[{"ratio":基音比,"amp":0〜1,"decay":減衰の時定数秒(0=持続)}...最大16],"pitchEnv":{"from":打点の音程倍率,"time":秒},"fm":{"ratio":変調比,"index":深さ,"decay":秒}},
+{"type":"noise","amp":0〜1,"attack":秒,"decay":秒,"filter":{"type":"lowpass|highpass|bandpass","hz":周波数,"q":Q,"toHz":終わりの周波数}}] 最大4層,"attack":秒,"drive":0〜1,"gain":0〜0.95,"description":"一言"}
+bass と chord は音程つき（baseHz の高さとして鳴り、再生速度で移調される）。整数でない部分音比（例 1, 2.76, 5.40）は金属的、整数比は弦・声的。`;
 
-  /** API キーを入れ直したときなどに、止めていた AI DJ を再開する */
-  reset() {
-    this.disabled = false;
-    this.backoffUntil = 0;
-  }
+const SYSTEM = `あなたは「群論 DJ」の AI エージェントです。音楽はページ内で数学（群の作用とユークリッド・リズム）から生成され、止まらずに流れています。
+ユーザーの指示に従い、ツールで変更します。終わったら、何をしたかを 1〜2 文（日本語、数学の言葉を交えて）で答えてください。
+- 新しい音が必要なら create_sound で音のレシピを設計する（波形ではなくレシピ）。ただし「既存の音」で足りるなら assign_sound で再利用し、作らない。
+- 構成の指示（例「だんだん激しく」「次は 3 セクション」）は plan_sections（最大 4 セクション）で予約する。いますぐ変えたいものは apply_now。
+- 必要なことだけをする。ツール呼び出しは少なく。
+${RECIPE_HELP}`;
+
+export interface AgentResult {
+  reply: string;
+  fromCache: boolean;
+  usage: { input: number; output: number } | null;
+  actions: string[];
+}
+
+export interface AgentHooks {
+  /** 音ライブラリの音をスロットに割り当てた（null で内蔵音に戻した） */
+  assign(slot: RecipeSlot, sound: LibrarySound | null): void;
+}
+
+/**
+ * 自然言語の指示 1 回につき 1 回だけ動くエージェント。
+ * 同じ指示はキャッシュから再生し、AI を呼ばない（force で作り直し）。
+ */
+export class DjAgent {
+  total = { input: 0, output: 0, calls: 0, cacheHits: 0 };
 
   constructor(
     private song: Song,
-    private status: (msg: string) => void,
+    private hooks: AgentHooks,
   ) {}
 
-  /** ローカル DJ に任せる前に、AI の計画があれば受け取る（1 回限り） */
-  take(_s: SongState): Decision | null {
-    const p = this.planned;
-    this.planned = null;
-    return p;
-  }
-
-  /** セクションが始まったら、次のセクションの計画を先回りして頼む */
-  onSectionStart(state: SongState) {
-    if (this.disabled || this.inFlight || Date.now() < this.backoffUntil) return;
-    void this.plan(state);
-  }
-
-  private async plan(state: SongState) {
-    const sample = await getSample();
-    if (!sample) return;
-    this.inFlight = true;
-    this.status("🤖 AI DJ が次のセクションを考えています…");
-    let decided: Decision | null = null;
-    const tools: BridgeTool[] = [
-      {
-        name: "get_state",
-        description: "いまの曲の状態（ジャンル、BPM、調、セクション、最近の和音と使った生成元、生成元の重み、リズムのパターン、マクロ）を返す",
-        execute: () => this.song.state(),
-      },
-      {
-        name: "list_options",
-        description: "選べるジャンル・生成元・セクション・トラックの一覧と意味",
-        execute: () => ({
-          genres: GENRES.map((g) => ({ id: g.id, name: g.name, bpm: g.bpm, description: g.description })),
-          generators: GENERATOR_IDS.map((id) => ({ id, order: GENERATORS[id].order, description: GENERATORS[id].description })),
-          sections: SECTIONS,
-          tracks: TRACKS,
-          trackSpec: "E(k,n,rot)：n ステップに k 個の打点を最も均等に置き rot だけ回転。{k,n,rot} で指定",
-        }),
-      },
-      {
-        name: "plan_next_section",
-        description: "次のセクションの計画を確定する。必ず 1 回呼ぶ",
-        inputSchema: {
-          type: "object",
-          required: ["section", "bars", "message"],
-          properties: {
-            section: { type: "string", enum: SECTIONS },
-            bars: { type: "integer", minimum: 4, maximum: 32 },
-            genre: { type: "string", enum: GENRES.map((g) => g.id) },
-            bpm: { type: "number", minimum: 60, maximum: 190 },
-            macro: { type: "object", properties: { energy: { type: "number" }, complexity: { type: "number" }, tension: { type: "number" } } },
-            weights: { type: "object", description: "生成元 ID → 重み 0..4" },
-            cycle: { type: ["array", "null"], items: { type: "string", enum: GENERATOR_IDS } },
-            modulate: { type: "string", enum: GENERATOR_IDS.filter((g) => g.startsWith("T")) },
-            tracks: { type: "object", description: "トラック名 → {k,n,rot}" },
-            message: { type: "string" },
-          },
-        },
-        execute: (input) => {
-          decided = validate(input);
-          return decided ? { ok: true } : { ok: false, error: "値が範囲外です" };
-        },
-      },
-    ];
-    try {
-      await sample([{ role: "user", content: `${SYSTEM}\n\nいまの状態：\n${JSON.stringify(state)}` }], { tools, modelTier: "quick", cache: false });
-      if (decided) {
-        this.planned = { ...(decided as Decision), by: "ai" };
-        this.song.queue(this.planned);
-        this.planned = null;
-        this.status("🤖 AI DJ：次のセクションの計画が届きました（セクションの頭で反映）");
-      } else {
-        this.status("🤖 AI DJ：計画が届かなかったので、今回はローカル DJ が決めます");
-      }
-    } catch (e) {
-      const err = asBridgeError(e);
-      if (err.code === "invalid_key") {
-        this.disabled = true;
-        this.status(`🤖 API キーが使えませんでした（${err.message}）。キーを確かめて入れ直してください。ローカル DJ で続けます`);
-      } else if (err.code === "not_granted") {
-        this.disabled = true;
-        this.status("🤖 AI DJ の利用が許可されませんでした。ローカル DJ で続けます");
-      } else if (err.code === "rate_limited") {
-        this.backoffUntil = Date.now() + 90_000;
-        this.status("🤖 AI DJ：利用の上限に達したので 90 秒休みます（その間はローカル DJ）");
-      } else {
-        this.backoffUntil = Date.now() + 20_000;
-        this.status(`🤖 AI DJ：エラー（${err.code}）。ローカル DJ で続けます`);
-      }
-    } finally {
-      this.inFlight = false;
+  private exec(name: string, input: unknown, prompt: string, actions: string[]): unknown {
+    const o = (input ?? {}) as Record<string, unknown>;
+    if (name === "create_sound") {
+      const recipe = validateRecipe(o.recipe ?? o);
+      if (!recipe) throw new Error("レシピが読めません（slot と layers が必要）");
+      const snd = addSound(recipe, prompt);
+      if (o.assign !== false) this.hooks.assign(recipe.slot, snd);
+      actions.push(`音「${recipe.name}」を作って ${recipe.slot} に`);
+      return { id: snd.id, name: recipe.name, slot: recipe.slot };
     }
+    if (name === "assign_sound") {
+      const slot = o.slot as RecipeSlot;
+      if (!RECIPE_SLOTS.includes(slot)) throw new Error("slot が不正です");
+      const snd = typeof o.id === "string" ? sounds().find((s) => s.id === o.id) ?? null : null;
+      if (o.id && !snd) throw new Error("その id の音はありません");
+      this.hooks.assign(slot, snd);
+      actions.push(snd ? `「${snd.recipe.name}」を ${slot} に` : `${slot} を内蔵音に`);
+      return { ok: true };
+    }
+    if (name === "plan_sections") {
+      const list = Array.isArray(o.sections) ? o.sections.slice(0, 4).map(validate).filter((d): d is Decision => !!d) : [];
+      if (!list.length) throw new Error("sections が読めません");
+      this.song.queue(...list.map((d) => ({ ...d, by: "ai" as const })));
+      actions.push(`${list.length} セクションを予約`);
+      return { queued: list.length };
+    }
+    if (name === "apply_now") {
+      const d = validate({ ...o, section: "drop", bars: 8 });
+      if (!d) throw new Error("変更が読めません");
+      const { section: _s, bars: _b, message: _m, ...changes } = d;
+      this.song.applyNow(changes);
+      actions.push("いますぐ変更");
+      return { ok: true };
+    }
+    throw new Error(`unknown tool ${name}`);
+  }
+
+  async run(instruction: string, opts: { force?: boolean } = {}): Promise<AgentResult> {
+    const text = instruction.trim();
+    if (!text) throw { code: "empty", message: "指示が空です" };
+    // 1) キャッシュ：同じ指示なら前回のツール呼び出しを再生（AI を呼ばない）
+    const hit = opts.force ? null : cachedRun(text);
+    if (hit) {
+      const actions: string[] = [];
+      for (const c of hit.calls) {
+        try {
+          this.exec(c.name, c.input, text, actions);
+        } catch {
+          /* 状態が変わって使えない呼び出しは飛ばす */
+        }
+      }
+      hitRun(text);
+      this.total.cacheHits++;
+      return { reply: hit.reply, fromCache: true, usage: null, actions };
+    }
+    // 2) AI（Opus 5.5）に 1 回だけ頼む
+    const sample = await getSample();
+    if (!sample) throw { code: "unavailable", message: "AI が使えません（アーティファクト版で開くか、API キーを入力してください）" };
+    const calls: { name: string; input: unknown }[] = [];
+    const actions: string[] = [];
+    const usage = { input: 0, output: 0 };
+    let sawUsage = false;
+    const tool = (name: string, description: string, inputSchema: Record<string, unknown>): BridgeTool => ({
+      name,
+      description,
+      inputSchema,
+      execute: (input) => {
+        const out = this.exec(name, input, text, actions);
+        calls.push({ name, input });
+        return out;
+      },
+    });
+    const tools: BridgeTool[] = [
+      tool("create_sound", "音のレシピを設計して合成し、ライブラリに保存してスロットに割り当てる", {
+        type: "object",
+        required: ["recipe"],
+        properties: { recipe: { type: "object" }, assign: { type: "boolean" } },
+      }),
+      tool("assign_sound", "ライブラリの既存の音（id）をスロットに割り当てる。id を省くと内蔵音に戻す", {
+        type: "object",
+        required: ["slot"],
+        properties: { slot: { type: "string", enum: RECIPE_SLOTS }, id: { type: "string" } },
+      }),
+      tool("plan_sections", "次以降のセクションを最大 4 つ予約する（各要素は section, bars と任意の genre, bpm, macro, weights, cycle, modulate, tracks, message）", {
+        type: "object",
+        required: ["sections"],
+        properties: { sections: { type: "array", items: { type: "object" } } },
+      }),
+      tool("apply_now", "セクションを変えずにいますぐ変える（genre, bpm, macro, weights, cycle, modulate, tracks のどれか）", { type: "object" }),
+    ];
+    const st = this.song.state();
+    const compact = {
+      genre: st.genre,
+      bpm: st.bpm,
+      key: st.keyName,
+      section: st.section.kind,
+      macro: st.macro,
+      cycle: st.cycle,
+      recentChords: st.recentChords.map((c) => c.chord).join(" "),
+      genres: GENRES.map((g) => g.id).join(","),
+      generators: GENERATOR_IDS.join(","),
+    };
+    const lib = sounds()
+      .slice(-20)
+      .map((s) => `${s.id} ${s.recipe.slot} 「${s.recipe.name}」${s.recipe.description ? `：${s.recipe.description}` : ""}`)
+      .join("\n");
+    const prompt = `${SYSTEM}\n\n状態：${JSON.stringify(compact)}\n既存の音：\n${lib || "（まだ無い）"}\n\nユーザーの指示：${text}`;
+    const res = await sample([{ role: "user", content: prompt }], {
+      tools,
+      model: SOUND_MODEL,
+      modelTier: "complex",
+      maxTokens: 2048,
+      cache: false,
+      onUsage: (u) => {
+        sawUsage = true;
+        usage.input += u.input;
+        usage.output += u.output;
+      },
+    });
+    this.total.calls++;
+    this.total.input += usage.input;
+    this.total.output += usage.output;
+    const reply = res.text.trim() || (actions.length ? actions.join("、") : "変更はありませんでした");
+    if (calls.length) saveRun(text, { calls, reply });
+    return { reply, fromCache: false, usage: sawUsage ? usage : null, actions };
   }
 }
 
