@@ -44,7 +44,7 @@ interface Item {
   beats?: number;
   func?: HarmonicFunction | null;
 }
-type Draw = "waves" | "ratios" | "tension" | "fifths" | "scale" | "temperament" | "lattice";
+type Draw = "waves" | "ratios" | "tension" | "fifths" | "scale" | "temperament" | "lattice" | "roll";
 interface Variant {
   label: string;
   seq: () => Item[];
@@ -143,6 +143,42 @@ function temperamentVariant(i: number): Variant {
       return [...up, ...tail];
     },
   };
+}
+
+/** 8 章：同じ旋律（五音音階、4 小節 × 4 音）に 3 通りの伴奏を付ける。旋律は各ステップの最後の周波数 */
+const TUNE = [64, 67, 69, 67, 69, 67, 64, 62, 60, 62, 64, 67, 62, 64, 62, 60];
+function accompanied(kind: "functional" | "parallel" | "drone"): Item[] {
+  const bars = ["I", "vi", "IV", "V"];
+  let prev: number[] | null = null;
+  const chordMidis = bars.map((r) => {
+    const m = leadVoices(prev, parseRoman(r, 0)).map((x) => x - 12);
+    prev = m.map((x) => x + 12);
+    return m;
+  });
+  const items: Item[] = TUNE.map((m, i) => {
+    const bar = Math.floor(i / 4);
+    let acc: number[];
+    let label: string;
+    if (kind === "functional") {
+      acc = chordMidis[bar]!;
+      label = `${bars[bar]}（${parseRoman(bars[bar]!, 0).name}）`;
+    } else if (kind === "parallel") {
+      acc = [m - 19, m - 12];
+      label = "旋律の 5 度下とオクターブ下を平行に";
+    } else {
+      acc = [36, 43];
+      label = "C と G を鳴らし続ける";
+    }
+    return { freqs: [...acc.map(tet), tet(m)], label, beats: i === TUNE.length - 1 ? 1 : 0.5 };
+  });
+  if (kind === "functional") {
+    items[items.length - 1] = { ...items[items.length - 1]!, beats: 0.5 };
+    items.push({ freqs: [...closeChord("I").map((x) => tet(x - 12)), tet(60)], label: "I（C）で解決", beats: 1.5 });
+  }
+  return items;
+}
+function closeChord(r: string): number[] {
+  return leadVoices(null, parseRoman(r, 0));
 }
 
 const CONTENT: Record<string, Content> = {
@@ -302,7 +338,25 @@ const CONTENT: Record<string, Content> = {
     answer:
       "V7（ドミナント）で不協和度が山になり、I（トニック）で谷に落ちる。「解決した」と感じるのは、この <b>緊張の解放</b>。<br>" +
       "C → Am → F → G → C では、隣り合う和音が 2 音を共有し、残りの音も半音か全音しか動かない（声部連結）。トネッツでは隣の三角形へ、和音空間では短い移動になる。良い進行は、空間を <b>少ない移動</b> で巡る経路。<br>" +
-      "ただし、これは西洋の長調・短調の文法。沖縄の唄やブルース、旋法の音楽には、この「機能」だけでは説明できない響きがある（8 章「別の文法」は準備中）。",
+      "ただし、これは西洋の長調・短調の文法。沖縄の唄やブルース、旋法の音楽には、この「機能」だけでは説明できない響きがある（→ 8 章「別の文法」）。",
+  },
+  c8: {
+    lead:
+      "7 章の「機能」は、和音が動いて緊張と解放を作る文法だった。でも世界には、和音を旋律と一緒に平行に動かす文法も、和音をまったく動かさない文法もある。同じ旋律（五音音階）に 3 通りの伴奏を付けて聴く。",
+    touchLabel: "伴奏の文法",
+    mapCaption: "横 = 時間、縦 = 音高。明るい棒が旋律、薄い棒が伴奏。下の線は各瞬間の不協和度（倍音の唸り）。",
+    draw: "roll",
+    secondsPerBeat: 0.75,
+    variants: [
+      { label: "動く：機能和声 I–vi–IV–V–I", seq: () => accompanied("functional") },
+      { label: "平行：旋律に 5 度とオクターブを重ねる", seq: () => accompanied("parallel") },
+      { label: "止まる：ドローン", seq: () => accompanied("drone") },
+    ],
+    answer:
+      "<b>動く（機能和声）</b>：和音が小節ごとに入れ替わり、V で緊張が高まって I で解決する。旋律の同じ音でも、下の和音しだいで安定にも不安定にも聞こえる。<br>" +
+      "<b>平行</b>：和音は旋律の影のように同じ形のまま動く。不協和度の線はほぼ平らで、「どこへ向かうか」という引力が無い。代わりに響きが太くなる。中世のオルガヌムや、近代の作曲家（ドビュッシーなど）が好んだ書き方。<br>" +
+      "<b>止まる（ドローン）</b>：和音は 1 つのまま。緊張と解放は、旋律がドローンに対して澄む音（C・G）と、ずれる音（D・A など）を行き来することで生まれる。インド音楽のタンプーラ、スコットランドのバグパイプ。<br>" +
+      "ブルースのように、主和音にまで属七（I7）を使い「解決しない緊張」を色として楽しむ文法もある。和声は物理で決まるのではなく、どの緊張を求めるかという文化の選択 —— 物理（1〜2 章）と素材（3〜5 章）の上に、それぞれの文法が立っている。",
   },
 };
 
@@ -422,6 +476,7 @@ loop(() => {
   else if (d === "tension") drawTension(items, active);
   else if (d === "fifths") drawFifths(variant().n ?? 4, live ? freqs : []);
   else if (d === "temperament") drawTemperament(variant().n ?? 0, live ? freqs : []);
+  else if (d === "roll") drawRoll(items, active);
   else drawScale(variant().n ?? 0, live ? freqs : []);
   ctx.fillStyle = "rgba(232,235,242,0.95)";
   ctx.font = "700 16px system-ui, sans-serif";
@@ -984,4 +1039,70 @@ function drawLattice(ratios: number[], R: Rect) {
   ctx.fillStyle = "rgba(232,235,242,0.9)";
   const kind = n === 2 ? "線分（1 歩）" : n === 3 && adj(0, 1) && adj(1, 2) && adj(0, 2) ? (pts[1]!.five > 0 ? "上向きの三角形" : "下向きの三角形") : pts.some((e) => e.seven) ? "三角形 ＋ 奥の 7" : "一直線（同じ向きに 2 歩）";
   ctx.fillText(`形：${kind}`, R.x + 12, R.y + R.h - 6);
+}
+
+let rollMax: number | undefined;
+
+/** 8 章：ピアノロール（旋律 = 各ステップの最後の音）と不協和度の線 */
+function drawRoll(items: Item[], active: number) {
+  const { ctx, width: W, height: H } = view;
+  const toMidi = (f: number) => 69 + 12 * Math.log2(f / 440);
+  const all = items.flatMap((it) => it.freqs.map(toMidi));
+  const lo = Math.floor(Math.min(...all)) - 1;
+  const hi = Math.ceil(Math.max(...all)) + 1;
+  const left = 12;
+  const right = W - 12;
+  const top = 40;
+  const rollH = (H - top) * 0.68;
+  const beats = items.map((it) => it.beats ?? 1);
+  const total = beats.reduce((a, b) => a + b, 0);
+  const Y = (m: number) => top + rollH - ((m - lo) / (hi - lo)) * rollH;
+  const rowH = Math.max(3, rollH / (hi - lo) - 1);
+  let t = 0;
+  const xs: number[] = [];
+  items.forEach((it, i) => {
+    const x0 = left + (t / total) * (right - left);
+    const x1 = left + ((t + beats[i]!) / total) * (right - left);
+    xs.push((x0 + x1) / 2);
+    const on = i === active;
+    if (on) {
+      ctx.fillStyle = "rgba(255,255,255,0.05)";
+      ctx.fillRect(x0, top, x1 - x0, rollH);
+    }
+    it.freqs.forEach((f, k) => {
+      const m = toMidi(f);
+      const melody = k === it.freqs.length - 1;
+      ctx.fillStyle = pcColorContinuous(freqToPc(f), melody ? (on ? 1 : 0.85) : on ? 0.55 : 0.28);
+      ctx.fillRect(x0 + 1, Y(m) - rowH / 2, x1 - x0 - 2, rowH);
+    });
+    t += beats[i]!;
+  });
+  // 不協和度の線
+  const vals = items.map((it) => chordDissonance(it.freqs));
+  // 3 つの伴奏で共通の目盛り（比べられるように）
+  rollMax ??= Math.max(...(["functional", "parallel", "drone"] as const).flatMap((k) => accompanied(k).map((it) => chordDissonance(it.freqs))));
+  const max = rollMax;
+  const base = H - 22;
+  const amp = (H - top) * 0.2;
+  ctx.strokeStyle = "rgba(255,143,122,0.9)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  vals.forEach((v, i) => {
+    const x = xs[i]!;
+    const y = base - (v / max) * amp;
+    if (i) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  if (active >= 0 && active < vals.length) {
+    ctx.fillStyle = "rgba(255,143,122,1)";
+    ctx.beginPath();
+    ctx.arc(xs[active]!, base - (vals[active]! / max) * amp, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = "rgba(139,147,167,0.9)";
+  ctx.font = "11px monospace";
+  ctx.textAlign = "left";
+  ctx.fillText("不協和度（3 つの伴奏で共通の目盛り）", 12, H - 6);
 }

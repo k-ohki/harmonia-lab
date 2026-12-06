@@ -52,7 +52,7 @@ export const CHAPTERS: readonly ChapterMeta[] = [
   { id: "c5", no: "5", title: "音階", layer: "material", question: "同じ旋律が、音を選び直すと別の土地の歌になる", math: "四度の枠 ＋ 中間音", tools: ["chroma-clock"], ready: true },
   { id: "c6", no: "6", title: "縦に重ねる", layer: "grammar", question: "世界の「和音」は三和音だけか", math: "2:3, 4:5:6, 4:5:6:7 …", tools: ["lissajous", "chroma-clock"], ready: true },
   { id: "c7", no: "7", title: "和音をつなぐ", layer: "grammar", question: "なぜ V → I で「解決した」と感じるのか", math: "T → S → D → T,  Σ|Δ| 最小", tools: ["tonnetz", "progression"], ready: true },
-  { id: "c8", no: "8", title: "別の文法", layer: "grammar", question: "同じ旋律に、別の伴奏を付けると？", math: "旋法・ドローン・平行", tools: ["progression"], ready: false },
+  { id: "c8", no: "8", title: "別の文法", layer: "grammar", question: "同じ旋律に、別の伴奏を付けると？", math: "動く・平行・止まる", tools: ["progression"], ready: true },
   { id: "finale", no: "終", title: "作る", layer: "finale", question: "選んだ素材と文法で曲を作る", math: "群の作用 ＋ モチーフの変形", tools: ["dj"], ready: true },
 ];
 
