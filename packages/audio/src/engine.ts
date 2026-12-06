@@ -10,7 +10,33 @@ import { currentTimbre, onSoundSettings, soundSettings } from "./settings.ts";
 
 // CI（scripts/build-wasm.sh）が置いた WASM があれば使う。無ければ JS 版の合成器で動く。
 const wasmUrls = import.meta.glob<string>("./wasm/*.wasm", { query: "?url", import: "default", eager: true });
-const wasmUrl: string | undefined = Object.values(wasmUrls)[0];
+export const wasmUrl: string | undefined = Object.values(wasmUrls)[0];
+
+/** data: URL（1 ファイル化したアーティファクト）は Blob URL に変換する（Worklet はこちらの方が確実） */
+export function toLoadableUrl(url: string, mime = "text/javascript"): string {
+  if (!url.startsWith("data:")) return url;
+  const comma = url.indexOf(",");
+  const meta = url.slice(5, comma);
+  const body = url.slice(comma + 1);
+  const bytes = meta.endsWith(";base64") ? Uint8Array.from(atob(body), (c) => c.charCodeAt(0)) : new TextEncoder().encode(decodeURIComponent(body));
+  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+}
+
+/** URL（data: を含む）からバイト列を得る */
+export async function fetchBytes(url: string): Promise<ArrayBuffer> {
+  if (url.startsWith("data:")) {
+    const comma = url.indexOf(",");
+    return Uint8Array.from(atob(url.slice(comma + 1)), (c) => c.charCodeAt(0)).buffer;
+  }
+  return (await fetch(url)).arrayBuffer();
+}
+
+export interface EngineOptions {
+  /** 既存の AudioContext を共有する（DJ で打楽器と同期させるため） */
+  ctx?: AudioContext;
+  /** 出力先（既定は ctx.destination） */
+  destination?: AudioNode;
+}
 
 export type SynthBackend = "js" | "wasm";
 
@@ -69,24 +95,24 @@ export class AudioEngine<M = unknown> {
   /** 現在の鳴らし方 */
   style: PlayStyle = soundSettings().style;
 
-  constructor() {
-    this.ctx = new AudioContext({ latencyHint: "interactive" });
+  constructor(opts: EngineOptions = {}) {
+    this.ctx = opts.ctx ?? new AudioContext({ latencyHint: "interactive" });
     this.master = this.ctx.createGain();
     this.master.gain.value = 0.9;
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 16384;
     this.analyser.smoothingTimeConstant = 0.6;
     this.master.connect(this.analyser);
-    this.analyser.connect(this.ctx.destination);
+    this.analyser.connect(opts.destination ?? this.ctx.destination);
     // デバッグ・テスト用にエンジンを公開（スモークテストで実際の出力スペクトルを調べる）
     ((globalThis as Record<string, unknown>).__harmoniaEngines ??= [] as unknown[]) as unknown[];
     ((globalThis as Record<string, unknown>).__harmoniaEngines as unknown[]).push(this);
     onSoundSettings((st) => {
-      this.timbre = currentTimbre();
+      this.timbre = this.customTimbre ?? currentTimbre();
       this.style = st.style;
       this.sendTimbre();
     });
-    this.ready = this.ctx.audioWorklet.addModule(workletUrl).then(async () => {
+    this.ready = this.ctx.audioWorklet.addModule(toLoadableUrl(workletUrl)).then(async () => {
       this.node = new AudioWorkletNode(this.ctx, "harmonia-synth", { outputChannelCount: [2] });
       this.node.connect(this.master);
       this.sendTimbre();
@@ -99,8 +125,7 @@ export class AudioEngine<M = unknown> {
       };
       if (wasmUrl) {
         try {
-          const res = await fetch(wasmUrl);
-          const module = await WebAssembly.compile(await res.arrayBuffer());
+          const module = await WebAssembly.compile(await fetchBytes(wasmUrl));
           this.node.port.postMessage({ type: "wasm", module });
         } catch (err) {
           console.warn("WASM load failed, using JS synth", err);
@@ -109,8 +134,24 @@ export class AudioEngine<M = unknown> {
     });
   }
 
+  /** 設定の音色の代わりに使う音色（録音した音から作った音色など）。null で設定に戻す */
+  customTimbre: Timbre | null = null;
+  setCustomTimbre(t: Timbre | null) {
+    this.customTimbre = t;
+    this.timbre = t ?? currentTimbre();
+    this.sendTimbre();
+  }
+
   private sendTimbre() {
     this.node?.port.postMessage({ type: "timbre", partials: this.timbre.partials.map((p) => ({ ...p })), vibrato: { ...this.timbre.vibrato } });
+  }
+
+  /** サイドチェイン：time に音量を depth まで下げ、release 秒で戻す */
+  duck(time: number, depth = 0.35, release = 0.18, base = 0.9) {
+    const g = this.master.gain;
+    g.cancelScheduledValues(time);
+    g.setValueAtTime(base * depth, time);
+    g.setTargetAtTime(base, time + 0.01, release / 3);
   }
 
   /** ユーザー操作の中で呼ぶ（iOS Safari 対策） */
