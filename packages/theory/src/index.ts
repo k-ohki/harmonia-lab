@@ -9,3 +9,5 @@ export * from "./tonnetz.ts";
 export * from "./progression.ts";
 export * from "./justLattice.ts";
 export * from "./timbre.ts";
+export * from "./euclid.ts";
+export * from "./groupProgression.ts";
