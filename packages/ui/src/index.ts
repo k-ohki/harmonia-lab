@@ -66,6 +66,7 @@ export const APPS = [
   { id: "tonnetz", name: "④ トネッツ" },
   { id: "progression", name: "⑥ 進行" },
   { id: "pure-harmony", name: "⑦ 純正の和声" },
+  { id: "dj", name: "⑧ 群論 DJ" },
 ] as const;
 
 /** 各アプリ共通の外枠。home へのリンクと他アプリへのナビを持つ */

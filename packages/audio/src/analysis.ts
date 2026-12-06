@@ -163,7 +163,9 @@ export function analyzePartials(x: Float32Array, sr: number, f0: number | null, 
     }
   }
   peaks.sort((p, q) => q.a - p.a);
-  const top = peaks.filter((p) => p.f > 30 && p.f < sr * 0.45).slice(0, count * 3);
+  // 音程があるときは基本周波数より下の雑音のピークを捨てる
+  const floor = f0 ? f0 * 0.95 : 30;
+  const top = peaks.filter((p) => p.f > floor && p.f < sr * 0.45).slice(0, count * 3);
   const base = f0 ?? top[0]?.f ?? 440;
   const maxA = top[0]?.a ?? 1;
   // 近すぎるピークをまとめる（比で 3% 以内は同じ部分音）

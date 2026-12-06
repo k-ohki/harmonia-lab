@@ -33,6 +33,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
 
+  apps/dj:
+    dependencies:
+      '@harmonia/audio':
+        specifier: workspace:*
+        version: link:../../packages/audio
+      '@harmonia/theory':
+        specifier: workspace:*
+        version: link:../../packages/theory
+      '@harmonia/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+
   apps/home:
     dependencies:
       '@harmonia/theory':

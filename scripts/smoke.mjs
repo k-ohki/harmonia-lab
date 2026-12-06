@@ -36,7 +36,7 @@ const browser = await chromium.launch({
   executablePath: process.argv[2] || process.env.CHROME_PATH || "/usr/bin/google-chrome",
   args: ["--autoplay-policy=no-user-gesture-required", "--enable-unsafe-webgpu", "--use-angle=swiftshader"],
 });
-const pages = ["", "learn/", "spectrum/", "lissajous/", "chroma-clock/", "tonnetz/", "progression/", "pure-harmony/"];
+const pages = ["", "learn/", "spectrum/", "lissajous/", "chroma-clock/", "tonnetz/", "progression/", "pure-harmony/", "dj/"];
 let failed = false;
 for (const path of pages) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
