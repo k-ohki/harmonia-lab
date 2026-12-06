@@ -7,3 +7,6 @@ target/
 .DS_Store
 *.log
 .vite/
+
+artifacts/dist/
+artifacts/.build/

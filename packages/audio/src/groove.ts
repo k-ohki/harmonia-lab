@@ -142,6 +142,23 @@ export class GrooveMachine {
     return this.sources.has("chord");
   }
 
+  /** 合成器（AudioWorklet）が使えない環境のために、和音用の内蔵サンプル（整数倍音 8 本・減衰）を用意する */
+  useBuiltinChordSample() {
+    if (this.sources.has("chord")) return;
+    const sr = this.ctx.sampleRate;
+    const f0 = 261.63;
+    const n = Math.floor(sr * 1.6);
+    const buf = this.ctx.createBuffer(1, n, sr);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      let v = 0;
+      for (let h = 1; h <= 8; h++) v += 0.88 ** (h - 1) * Math.exp(-t / (1.4 / (1 + 0.3 * (h - 1)))) * Math.sin(2 * Math.PI * f0 * h * t);
+      d[i] = v * 0.18 * Math.min(1, t / 0.004);
+    }
+    this.sources.set("chord", { buffer: buf, f0, sample: null });
+  }
+
   /** サイドチェイン：キックに合わせて duck バスを下げる */
   duck(time: number, depth = 0.4, release = 0.16) {
     const g = this.duckBus.gain;

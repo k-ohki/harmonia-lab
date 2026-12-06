@@ -112,7 +112,8 @@ export class AudioEngine<M = unknown> {
       this.style = st.style;
       this.sendTimbre();
     });
-    this.ready = this.ctx.audioWorklet.addModule(toLoadableUrl(workletUrl)).then(async () => {
+    // Blob URL で読めなければ元の URL（data: を含む）で再試行する
+    this.ready = this.ctx.audioWorklet.addModule(toLoadableUrl(workletUrl)).catch(() => this.ctx.audioWorklet.addModule(workletUrl)).then(async () => {
       this.node = new AudioWorkletNode(this.ctx, "harmonia-synth", { outputChannelCount: [2] });
       this.node.connect(this.master);
       this.sendTimbre();

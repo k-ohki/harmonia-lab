@@ -2,7 +2,12 @@
   "name": "@harmonia/dj",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build", "typecheck": "tsc -p ." },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
   "dependencies": {
     "@harmonia/theory": "workspace:*",
     "@harmonia/audio": "workspace:*",
