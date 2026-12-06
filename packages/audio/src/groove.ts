@@ -91,6 +91,18 @@ export class GrooveMachine {
     this.sources.set(slot, { buffer: toAudioBuffer(this.ctx, s), f0: s.f0, sample: s });
   }
 
+  /** 合成した音（AI のレシピなど）をスロットに割り当てる。f0 は音程つきの場合の基準周波数 */
+  assignData(slot: Slot, data: Float32Array, sampleRate: number, f0: number | null) {
+    const buf = this.ctx.createBuffer(1, Math.max(1, data.length), sampleRate);
+    buf.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+    this.sources.set(slot, { buffer: buf, f0, sample: null });
+  }
+
+  /** 内蔵音に戻す */
+  unassign(slot: Slot) {
+    this.sources.delete(slot);
+  }
+
   assigned(slot: Slot): SampleInfo | null {
     return this.sources.get(slot)?.sample ?? null;
   }

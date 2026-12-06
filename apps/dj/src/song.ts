@@ -118,7 +118,7 @@ export class Song {
   private current: Chord = makeChord(0, "maj");
   private voicing: number[] | null = null;
   private rng: Rng;
-  private pending: Decision | null = null;
+  private pending: Decision[] = [];
 
   constructor(seed = Date.now()) {
     this.ctx = new AudioContext({ latencyHint: "interactive" });
@@ -221,12 +221,26 @@ export class Song {
     return cur;
   }
 
-  /** 次のセクションの決定を予約する（AI DJ が先回りして決めたとき） */
-  queue(d: Decision) {
-    this.pending = d;
+  /** 次以降のセクションの決定を予約する（AI に指示したとき）。先頭から順にセクションの頭で使う */
+  queue(...ds: Decision[]) {
+    this.pending.push(...ds);
   }
 
-  private applyDecision(d: Decision, bar: number) {
+  /** 予約されているセクションの数 */
+  get queued(): number {
+    return this.pending.length;
+  }
+
+  clearQueue() {
+    this.pending = [];
+  }
+
+  /** セクションを変えずに、いますぐ（次の小節から）パラメータを変える */
+  applyNow(d: Omit<Partial<Decision>, "section" | "bars">) {
+    this.applyChanges(d);
+  }
+
+  private applyChanges(d: Omit<Partial<Decision>, "section" | "bars">) {
     if (d.genre && d.genre !== this.g.id) this.setGenre(d.genre, 4);
     if (d.bpm) this.transport.rampBpm(Math.max(60, Math.min(190, d.bpm)), 4);
     if (d.macro) this.setMacro(d.macro);
@@ -240,6 +254,10 @@ export class Song {
       if (Number.isFinite(n)) this.key = mod12(this.key + n);
     }
     if (d.tracks) for (const [k, v] of Object.entries(d.tracks)) if (v) this.tracks[k] = { ...this.tracks[k], ...v };
+  }
+
+  private applyDecision(d: Decision, bar: number) {
+    this.applyChanges(d);
     this.section = { kind: d.section, bars: Math.max(2, Math.min(32, Math.round(d.bars))), startBar: bar };
     this.onDecision?.(d);
   }
@@ -248,8 +266,7 @@ export class Song {
     const s = this.section;
     // セクションの切り替わり
     if (bar >= s.startBar + s.bars) {
-      const d = this.pending ?? this.decide(this.state());
-      this.pending = null;
+      const d = this.pending.shift() ?? this.decide(this.state());
       this.applyDecision(d, bar);
       this.newPhrase(bar);
       this.sectionStart(time);

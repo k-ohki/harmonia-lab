@@ -8,6 +8,8 @@ import {
   loadSamples,
   recordSample,
   type SampleInfo,
+  isPitchedSlot,
+  renderRecipe,
   sampleTimbre,
   saveSample,
   soundControls,
@@ -29,16 +31,15 @@ import { createCanvas, createShell, h, loop, pcColor, playButton, select } from 
 import { GENRES } from "./genres.ts";
 import { LocalDj } from "./localDj.ts";
 import { type Decision, SECTION_LABELS, Song } from "./song.ts";
-import { aiDjAvailable, AiDj } from "./aiDj.ts";
+import { DjAgent, SOUND_MODEL } from "./aiDj.ts";
+import { cacheSize, clearCache, removeSound, sounds, touchSound, type LibrarySound } from "./sounds.ts";
 import { API_MODELS, apiKeySettings, inArtifact, setApiKey } from "../../../artifacts/claude-bridge.ts";
 
 const song = new Song();
 const localDj = new LocalDj();
-let djMode: "local" | "ai" | "manual" = "local";
-let aiDj: AiDj | null = null;
+let djMode: "local" | "manual" = "local";
 song.decide = (s) => {
   if (djMode === "manual") return { section: s.section.kind === "drop" ? "break" : s.section.kind === "break" ? "build" : "drop", bars: s.section.kind === "build" ? 16 : 8, by: "local" };
-  if (djMode === "ai" && aiDj) return aiDj.take(s) ?? localDj.decide(s);
   return localDj.decide(s);
 };
 
@@ -64,12 +65,11 @@ const genreSel = select(
 const djSel = select(
   "DJ",
   [
-    { value: "local", label: "ローカル DJ（規則）" },
-    { value: "ai", label: "AI DJ（Claude）" },
+    { value: "local", label: "ローカル DJ（自動）" },
     { value: "manual", label: "手動" },
   ],
   djMode,
-  (v) => setDjMode(v as typeof djMode),
+  (v) => (djMode = v as typeof djMode),
 );
 function slider(label: string, get: () => number, set: (v: number) => void) {
   const inp = h("input", { type: "range", min: "0", max: "1", step: "0.01", value: String(get()) });
@@ -99,7 +99,142 @@ const djPanel = h("section", { class: "hl-panel" }, h("h2", {}, "DJ のひとこ
 const djLog = h("div", { class: "hl-note", style: "display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto" });
 const aiStatus = h("div", { class: "hl-note" });
 const keyBox = h("div", { class: "hl-panel", style: "display:none;flex-direction:column;gap:8px;padding:10px" });
-djPanel.append(aiStatus, keyBox, djLog);
+djPanel.append(djLog);
+
+// ------------------------------------------------------------------ AI エージェント（指示したときだけ）
+const agentPanel = h("section", { class: "hl-panel", style: "display:flex;flex-direction:column;gap:8px" }, h("h2", {}, `AI に指示する（音の設計は ${SOUND_MODEL}）`));
+const cmdIn = h("input", {
+  type: "text",
+  placeholder: "例：ガムランっぽい金属のパーカッションを作って",
+  style: "flex:1;min-width:240px;background:var(--bg-2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit;font-size:16px",
+});
+const sendBtn = h("button", { class: "hl-btn on", type: "button" }, "送る");
+const redoBtn = h("button", { class: "hl-btn", type: "button", title: "キャッシュを使わずに AI に作り直してもらう" }, "AI で作り直す");
+const usageEl = h("div", { class: "hl-note", style: "font-size:12px" });
+const libList = h("div", { style: "display:flex;flex-direction:column;gap:6px" });
+const EXAMPLES = [
+  "ガムランっぽい金属のパーカッションを作って",
+  "太くて暗いアシッドなベースにして",
+  "ガラスのような和音の音色を作って",
+  "次の 3 セクションでだんだん激しくして、最後にドロップ",
+  "テクノにして、周期 ⟨T₄⟩ で 3 つの調を巡って",
+];
+const exBox = h(
+  "div",
+  { class: "hl-steps" },
+  ...EXAMPLES.map((e) => {
+    const b = h("button", { class: "hl-step", type: "button" }, e);
+    b.addEventListener("click", () => (cmdIn.value = e));
+    return b;
+  }),
+);
+const clearBtn = h("button", { class: "hl-btn", type: "button" }, "指示のキャッシュを消す");
+clearBtn.addEventListener("click", () => {
+  clearCache();
+  renderUsage();
+});
+agentPanel.append(h("div", { class: "hl-toolbar" }, cmdIn, sendBtn, redoBtn), exBox, aiStatus, keyBox, usageEl, h("h2", {}, "音ライブラリ（AI が設計した音のレシピ）"), libList, h("div", { class: "hl-toolbar" }, clearBtn));
+const agent = new DjAgent(song, { assign: (slot, snd) => assignLibrary(slot, snd) });
+
+function renderUsage() {
+  const t = agent.total;
+  usageEl.textContent = `この画面で：AI の呼び出し ${t.calls} 回（入力 ${t.input.toLocaleString()} ／ 出力 ${t.output.toLocaleString()} トークン${t.calls && !t.input ? "：アーティファクトでは数を表示できません" : ""}）・キャッシュからの再生 ${t.cacheHits} 回・保存済みの指示 ${cacheSize()} 件・音 ${sounds().length} 個`;
+}
+
+async function sendCommand(force: boolean) {
+  const text = cmdIn.value.trim();
+  if (!text) return;
+  sendBtn.setAttribute("disabled", "");
+  redoBtn.setAttribute("disabled", "");
+  aiStatus.textContent = force ? "🤖 AI に作り直してもらっています…" : "🤖 考えています…（同じ指示が保存されていればすぐ終わります）";
+  try {
+    const r = await agent.run(text, { force });
+    const how = r.fromCache ? "💾 キャッシュから（AI は呼んでいません）" : r.usage ? `🤖 ${SOUND_MODEL}（入力 ${r.usage.input} ／ 出力 ${r.usage.output} トークン）` : `🤖 ${SOUND_MODEL}`;
+    aiStatus.textContent = `${how}：${r.reply}`;
+    log({ section: song.section.kind, bars: song.section.bars, message: `指示「${text}」→ ${r.reply}`, by: "ai" });
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    if (err.code === "unavailable") {
+      showKeyBox();
+      aiStatus.textContent = "AI を使うには Anthropic の API キーを入力してください（Claude のアーティファクト版ではキー不要）。";
+    } else if (err.code === "invalid_key") {
+      showKeyBox();
+      aiStatus.textContent = `API キーが使えませんでした：${err.message ?? ""}`;
+    } else if (err.code === "rate_limited") {
+      aiStatus.textContent = "利用の上限に達しました。少し待ってから送ってください（音楽はそのまま続きます）。";
+    } else {
+      aiStatus.textContent = `うまくいきませんでした：${err.message ?? String(e)}（音楽はそのまま続きます）`;
+    }
+  } finally {
+    sendBtn.removeAttribute("disabled");
+    redoBtn.removeAttribute("disabled");
+    renderUsage();
+    renderLibrary();
+  }
+}
+sendBtn.addEventListener("click", () => void sendCommand(false));
+redoBtn.addEventListener("click", () => void sendCommand(true));
+cmdIn.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing) void sendCommand(false);
+});
+
+/** 音ライブラリの音をスロットに割り当てる（合成して groove へ。割り当ては保存） */
+function assignLibrary(slot: Slot, snd: LibrarySound | null) {
+  for (const [k, id] of Object.entries(assignments)) if (k === slot) delete assignments[k];
+  if (snd) {
+    assignments[slot] = snd.id;
+    touchSound(snd.id);
+  }
+  saveAssign();
+  applyAssignments();
+  renderSamples();
+  renderLibrary();
+}
+
+function renderLibrary() {
+  libList.replaceChildren(
+    ...sounds()
+      .slice()
+      .reverse()
+      .map((snd) => {
+        const r = snd.recipe;
+        const slot = Object.entries(assignments).find(([, id]) => id === snd.id)?.[0];
+        const play = h("button", { class: "hl-btn", type: "button" }, "▶");
+        play.addEventListener("click", async () => {
+          await song.ctx.resume();
+          const data = renderRecipe(r, song.ctx.sampleRate);
+          const buf = song.ctx.createBuffer(1, data.length, song.ctx.sampleRate);
+          buf.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+          const node = song.ctx.createBufferSource();
+          node.buffer = buf;
+          node.connect(song.groove.output);
+          node.start();
+        });
+        const use = h("button", { class: `hl-btn ${slot ? "on" : ""}`, type: "button" }, slot ? `${TRACK_LABEL[slot === "chord" ? "chords" : slot] ?? slot} で使用中` : `${TRACK_LABEL[r.slot === "chord" ? "chords" : r.slot] ?? r.slot} に使う`);
+        use.addEventListener("click", () => assignLibrary(r.slot, slot ? null : snd));
+        const copy = h("button", { class: "hl-btn", type: "button" }, "JSON をコピー");
+        copy.addEventListener("click", () => void navigator.clipboard?.writeText(JSON.stringify(r)).catch(() => {}));
+        const del = h("button", { class: "hl-btn", type: "button" }, "削除");
+        del.addEventListener("click", () => {
+          if (slot) assignLibrary(r.slot, null);
+          removeSound(snd.id);
+          renderLibrary();
+          renderUsage();
+        });
+        const layers = r.layers.map((l) => (l.type === "partials" ? `部分音 ${l.partials.map((p) => p.ratio.toFixed(2)).join(":")}${l.fm ? " ＋FM" : ""}` : `ノイズ${l.filter ? `（${l.filter.type} ${Math.round(l.filter.hz)}Hz）` : ""}`)).join(" ／ ");
+        return h(
+          "div",
+          { class: "hl-panel", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px" },
+          h("div", { style: "flex:1;min-width:200px" }, h("b", {}, r.name), h("div", { class: "hl-note", style: "font-size:12px" }, `${r.description ?? ""} ${layers}`)),
+          play,
+          use,
+          copy,
+          del,
+        );
+      }),
+  );
+  if (!sounds().length) libList.append(h("div", { class: "hl-note" }, "まだありません。上で「〜な音を作って」と頼むと、ここに保存されます（次からは AI を呼ばずに使えます）。"));
+}
 const genPanel = h("section", { class: "hl-panel" }, h("h2", {}, "生成元の重み（ケイリーグラフの辺）"));
 const genBox = h("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px" });
 const cycleSel = select(
@@ -120,7 +255,7 @@ genPanel.append(genBox, cycleSel.el);
 shell.main.append(h("div", { class: "hl-grid2" }, djPanel, genPanel));
 
 const samplerPanel = h("section", { class: "hl-panel" }, h("h2", {}, "サンプラー（iPad のマイク・音声ファイル）"));
-shell.main.append(samplerPanel);
+shell.main.append(agentPanel, samplerPanel);
 
 // ------------------------------------------------------------------ DJ
 function log(d: Decision) {
@@ -139,24 +274,8 @@ song.onDecision = (d) => {
   cycleSel.set((song.cycle ? song.cycle.join(",") : "") as Parameters<typeof cycleSel.set>[0]);
   renderWeights();
   renderTracks();
-  aiDj?.onSectionStart(song.state());
 };
 
-async function setDjMode(m: typeof djMode) {
-  djMode = m;
-  keyBox.style.display = "none";
-  if (m === "ai") {
-    if (!(await aiDjAvailable())) {
-      // アーティファクトの外：API キーの入力欄を出す（入力されるまではローカル DJ が決める）
-      showKeyBox();
-      aiStatus.textContent = "AI DJ を使うには、Anthropic の API キーを入力してください。入力されるまではローカル DJ が続けます。";
-      return;
-    }
-    aiDj ??= new AiDj(song, (msg) => (aiStatus.textContent = msg));
-    aiStatus.textContent = "AI DJ：次のセクションを先回りして考えます（応答が遅いときはローカル DJ が代わりに決めます）";
-    aiDj.onSectionStart(song.state());
-  } else aiStatus.textContent = "";
-}
 
 // ------------------------------------------------------------------ API キー（GitHub Pages 版で AI DJ を使う）
 function showKeyBox() {
@@ -178,12 +297,7 @@ function showKeyBox() {
     const modelId = (model.el.querySelector("select") as HTMLSelectElement).value;
     setApiKey({ key, model: modelId }, remember.checked);
     keyBox.style.display = "none";
-    aiDj ??= new AiDj(song, (msg) => (aiStatus.textContent = msg));
-    aiDj.reset();
-    djMode = "ai";
-    djSel.set("ai");
-    aiStatus.textContent = `AI DJ（${modelId}、あなたの API キー）：次のセクションを先回りして考えます`;
-    aiDj.onSectionStart(song.state());
+    aiStatus.textContent = `API キーを設定しました（${modelId}）。指示を送ると AI エージェントが 1 回だけ動きます。`;
   });
   forget.addEventListener("click", () => {
     setApiKey(null);
@@ -198,7 +312,7 @@ function showKeyBox() {
     h(
       "div",
       { class: "hl-note" },
-      "キーはこのブラウザの中にだけ置き、api.anthropic.com へ直接送ります（このサイトのサーバーはありません）。呼び出しの料金はあなたの API アカウントにかかります（1 セクション ≈ 15〜30 秒に 1 回）。" +
+      "キーはこのブラウザの中にだけ置き、api.anthropic.com へ直接送ります（このサイトのサーバーはありません）。料金はあなたの API アカウントにかかります（指示を送ったときだけ。同じ指示はキャッシュから再生して無料）。" +
         "ブラウザに置いたキーは、この端末を使える人やブラウザ拡張から読めるので、使用上限を設定した専用のキーをおすすめします。キーは console.anthropic.com で作れます。",
     ),
   );
@@ -434,7 +548,12 @@ function createMiniPartials(s: SampleInfo): HTMLCanvasElement {
 function applyAssignments() {
   for (const slot of ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chord"] as Slot[]) {
     const id = assignments[slot];
-    song.groove.assign(slot, samples.find((x) => x.id === id) ?? null);
+    const snd = id ? sounds().find((x) => x.id === id) : undefined;
+    if (snd) {
+      // AI のレシピ：ここで合成（数百ミリ秒の計算だけで、AI は呼ばない）
+      const data = renderRecipe(snd.recipe, song.ctx.sampleRate);
+      song.groove.assignData(slot, data, song.ctx.sampleRate, isPitchedSlot(snd.recipe.slot) ? snd.recipe.baseHz : null);
+    } else song.groove.assign(slot, samples.find((x) => x.id === id) ?? null);
   }
 }
 
@@ -659,8 +778,10 @@ renderWeights();
 renderTracks();
 void song.init();
 void (async () => {
-  if (await inArtifact()) aiStatus.textContent = "AI DJ（Claude）が使えます。上の「DJ」で選ぶと、Claude がセクションごとに構成とパラメータを決めます。";
-  else if (apiKeySettings()) aiStatus.textContent = "保存済みの API キーがあります。上の「DJ」で AI DJ を選ぶと使えます。";
-  else aiStatus.textContent = "AI DJ は、上の「DJ」で選んで Anthropic の API キーを入力すると使えます（Claude のアーティファクト版ではキー不要）。";
+  if (await inArtifact()) aiStatus.textContent = "AI エージェント（Claude）が使えます。指示を送ったときだけ動き、あとはローカル DJ が続けます。";
+  else if (apiKeySettings()) aiStatus.textContent = "保存済みの API キーで AI エージェントを使えます。指示を送ったときだけ動きます。";
+  else aiStatus.textContent = "指示を送ると AI エージェントが 1 回だけ動きます（GitHub Pages 版では Anthropic の API キーが必要。保存済みの指示はキー無しでも再生できます）。";
+  renderUsage();
+  renderLibrary();
 })();
 (globalThis as Record<string, unknown>).__harmoniaDj = song;

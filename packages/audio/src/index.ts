@@ -7,3 +7,4 @@ export * from "./dsp.ts";
 export * from "./transport.ts";
 export * from "./sampler.ts";
 export * from "./groove.ts";
+export * from "./recipe.ts";

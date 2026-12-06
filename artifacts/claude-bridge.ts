@@ -18,6 +18,11 @@ export interface BridgeTool {
 
 export interface SampleOptions {
   tools?: BridgeTool[];
+  /** モデルを指定（アーティファクトでは使えなければ modelTier にフォールバックされる） */
+  model?: string;
+  /** API キーで呼んだときだけ、トークン使用量を知らせる */
+  onUsage?: (u: { input: number; output: number }) => void;
+  maxTokens?: number;
   modelTier?: "quick" | "default" | "complex";
   signal?: AbortSignal;
   cache?: boolean;
@@ -72,8 +77,9 @@ export async function inArtifact(): Promise<boolean> {
 // ------------------------------------------------------------------ API キー（アーティファクトの外）
 
 export const API_MODELS = [
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5（音の設計に推奨）" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5（速い・安い）" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5（賢い）" },
 ] as const;
 
 export interface ApiKeySettings {
@@ -140,7 +146,7 @@ function makeApiSample(k: ApiKeySettings): SampleFn {
           "anthropic-version": "2023-06-01",
           "anthropic-dangerous-direct-browser-access": "true",
         },
-        body: JSON.stringify({ model: k.model, max_tokens: 1024, messages, ...(tools.length ? { tools } : {}) }),
+        body: JSON.stringify({ model: opts.model ?? k.model, max_tokens: opts.maxTokens ?? 1024, messages, ...(tools.length ? { tools } : {}) }),
       });
       if (!res.ok) {
         let message = res.statusText;
@@ -152,7 +158,8 @@ function makeApiSample(k: ApiKeySettings): SampleFn {
         const code = res.status === 401 || res.status === 403 ? "invalid_key" : res.status === 429 || res.status === 529 ? "rate_limited" : `http_${res.status}`;
         throw { code, message } satisfies BridgeError;
       }
-      const data = (await res.json()) as { content: ApiBlock[]; stop_reason: string };
+      const data = (await res.json()) as { content: ApiBlock[]; stop_reason: string; usage?: { input_tokens?: number; output_tokens?: number } };
+      if (data.usage) opts.onUsage?.({ input: data.usage.input_tokens ?? 0, output: data.usage.output_tokens ?? 0 });
       messages.push({ role: "assistant", content: data.content });
       text = data.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
       opts.onText?.({ text, delta: text });

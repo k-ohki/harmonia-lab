@@ -31,18 +31,31 @@ node scripts/build-artifact.mjs dj   # → artifacts/dist/dj.html
    - 宣言：`declare_capabilities` で `{ "sample": {} }`（新しいページは「公開 → 宣言」の順）
 3. 更新するときは、同じアーティファクトに `publish_files` で上書きする（`base_version` が必要）。
 
-## AI DJ の仕組み（⑧ 群論 DJ）
+## AI エージェントの仕組み（⑧ 群論 DJ）
 
-- 音はすべてページの中（Web Audio と WASM）で生成され、**AI は「次のセクションの計画」だけを決める**。
-  そのため AI の応答が遅れても、拒否されても、音は止まらない（ローカル DJ が代わりに決める）。
-- セクションが始まった時点で、次のセクションの計画を Claude に頼む（1 セクション ≈ 15〜30 秒に 1 回）。
-- Claude に渡すツール（`apps/dj/src/aiDj.ts`）：
+- **指示したときだけ動く**：画面の「AI に指示する」に自然言語で書くと、エージェントが 1 回だけ動く。ずっと呼び続けることはない。構成はローカル DJ が自動で続ける。
+- **音はレシピで**：AI は波形ではなく音のレシピ（JSON、数百バイト）を設計し、ページ内（`packages/audio/src/recipe.ts`）で合成する。設計には **Claude Opus 5.5**（`claude-opus-5-5`）を使う。
+- **トークンの節約**：作った音は「音ライブラリ」に保存し（localStorage）、次からは AI を呼ばずに使う。エージェントには既存の音の一覧を渡し、再利用を優先させる。同じ指示は前回の結果をキャッシュから再生する（0 トークン）。「AI で作り直す」で強制的に呼べる。
+- 音は常にページの中で鳴り続ける。AI が失敗しても止まらない。
 
 | ツール | 内容 |
 |---|---|
-| `get_state` | いまの状態：ジャンル、BPM、調、セクション、最近の和音と使った生成元、生成元の重み、リズム、マクロ |
-| `list_options` | ジャンル・生成元（位数と意味）・セクション・トラックの一覧 |
-| `plan_next_section` | 次のセクションの計画を確定する（必ず 1 回）。下の形式 |
+| `create_sound` | 音のレシピを設計 → 合成 → ライブラリに保存 → スロット（kick, snare, clap, hatC, hatO, perc, bass, chord）に割り当て |
+| `assign_sound` | ライブラリの既存の音を割り当てる（AI は作る前にまずこれを考える） |
+| `plan_sections` | 次以降のセクションを最大 4 つ予約（下の形式） |
+| `apply_now` | セクションを変えずにいますぐ変える（genre, bpm, macro, weights, cycle, modulate, tracks） |
+
+音のレシピの例：
+
+```json
+{ "name": "ガムラン金属", "slot": "perc", "duration": 1.2, "baseHz": 330,
+  "layers": [
+    { "type": "partials", "partials": [{ "ratio": 1, "amp": 1, "decay": 0.9 }, { "ratio": 2.76, "amp": 0.5, "decay": 0.4 }],
+      "fm": { "ratio": 1.41, "index": 0.6, "decay": 0.15 } },
+    { "type": "noise", "amp": 0.15, "decay": 0.02, "filter": { "type": "highpass", "hz": 5000 } } ] }
+```
+
+セクションの形式：
 
 ```jsonc
 {
@@ -59,21 +72,21 @@ node scripts/build-artifact.mjs dj   # → artifacts/dist/dj.html
 }
 ```
 
-入力は `validate()` で範囲内に切り詰め、知らない値は捨てる（`apps/dj/test/validate.test.ts`）。
+AI の入力（レシピ・セクション）はすべて検証して範囲内に切り詰め、知らない値は捨てる（`packages/audio/test/recipe.test.ts`、`apps/dj/test/validate.test.ts`）。
 
-## GitHub Pages 版で AI DJ を使う（API キー）
+## GitHub Pages 版で AI エージェントを使う（API キー）
 
-アーティファクトの外では、「DJ」で AI DJ を選ぶと Anthropic の API キーの入力欄が出ます。
+アーティファクトの外では、最初に指示を送ったときに Anthropic の API キーの入力欄が出ます。保存済みの指示（キャッシュ）はキー無しでも再生できます。
 
 - キーはブラウザの中にだけ置き、`api.anthropic.com` の Messages API へ直接送ります（`anthropic-dangerous-direct-browser-access` ヘッダー）。このサイトにサーバーはありません。
 - 「このブラウザに保存する」にチェックすると localStorage、しなければ sessionStorage（タブを閉じると消える）。
 - ツール呼び出しのループ（tool_use → tool_result）は `claude-bridge.ts` の `makeApiSample` が回します。アーティファクトの `sample` と同じ形なので、AI DJ のコードは共通です。
 - 料金は利用者の API アカウントにかかります。ブラウザに置いたキーは端末を使える人や拡張機能から読めるので、使用上限を設定した専用のキーを使ってください。
-- モデル：Claude Haiku 5.5（既定、速い）／Claude Sonnet 5.5。
+- モデル：指示の実行には Claude Opus 5.5 を使います（入力欄のモデル選択は、将来の軽い用途のための既定値）。
 
 ## 注意
 
 - Claude の呼び出しは、アーティファクトを開いている人の Claude の利用枠を使います。初回は同意の確認が出ます。
-- 上限に達したときは 90 秒休み、その間はローカル DJ が続けます。
+- 上限に達したときは、少し待ってから送り直してください（音楽はローカル DJ が続けます）。
 - アーティファクトの中ではマイク（録音）が使えません（実行環境の制限）。録音ボタンは自動で無効になり、「ファイルから読み込む」（iPad ならボイスメモ → ファイル）か GitHub Pages 版での録音を案内します。
 - 録音したサンプルは、開いているブラウザの中（IndexedDB）にだけ保存されます。
