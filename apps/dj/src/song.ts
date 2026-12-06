@@ -176,6 +176,17 @@ export class Song {
   onGenreChange: ((g: GenreSpec) => void) | null = null;
   /** いまのフレーズの説明（どの進行・どのモチーフ変形か） */
   phraseInfo = "";
+  /** 表示用：いまのフレーズの旋律・並べ方・モチーフ・小節ごとの和音 */
+  view: { startBar: number; notes: MelodyNote[]; plan: [MotifTransform, number][]; perBar: number; motif: Motif | null; chords: Chord[] } = {
+    startBar: 0,
+    notes: [],
+    plan: [],
+    perBar: 1,
+    motif: null,
+    chords: [],
+  };
+  /** ジャンルが変わったら、次の小節で進行と旋律を作り直す */
+  private rebuild = false;
 
   constructor(seed = Date.now()) {
     this.ctx = new AudioContext({ latencyHint: "interactive" });
@@ -224,6 +235,7 @@ export class Song {
     this.g = genre(id);
     this.tracks = { ...this.g.drums, bass: this.g.bass, chords: this.g.chords, ...(this.g.arp ? { arp: this.g.arp } : {}) } as Record<string, TrackSpec>;
     if (prevFamily && prevFamily !== this.g.family) this.motifs.clear();
+    if (prevFamily) this.rebuild = true;
     this.transport.swing = this.g.swing;
     this.transport.stepsPerBar = this.g.stepsPerBar;
     if (rampBars > 0 && this.transport.running) this.transport.rampBpm(this.g.bpm, rampBars);
@@ -335,7 +347,7 @@ export class Song {
       this.sectionStart(time);
     } else if (bar === 0) {
       this.sectionStart(time);
-    } else if ((bar - this.phraseStartBar) % 8 === 0) {
+    } else if (this.rebuild || (bar - this.phraseStartBar) % 8 === 0) {
       this.newPhrase(bar);
     }
     // 和音（barsPerChord ごと）
@@ -380,6 +392,7 @@ export class Song {
 
   private newPhrase(bar: number) {
     this.phraseStartBar = bar;
+    this.rebuild = false;
     const t = this.macro.tension;
     const chords = Math.max(1, Math.ceil(8 / this.g.harmony.barsPerChord));
     const progs = this.g.harmony.progressions;
@@ -402,6 +415,9 @@ export class Song {
   /** モチーフを（セクションの種類ごとに 1 つ）作り、変形を並べてメロディにする */
   private buildMelody() {
     this.melody.clear();
+    const bpcAll = this.g.harmony.barsPerChord;
+    const barChords = Array.from({ length: 8 }, (_, b) => this.phrase[Math.floor(b / bpcAll) % this.phrase.length]!.chord);
+    this.view = { startBar: this.phraseStartBar, notes: [], plan: [], perBar: 1, motif: null, chords: barChords };
     const m = this.g.melody;
     if (!m) return;
     const kind = this.section.kind;
@@ -425,6 +441,7 @@ export class Song {
       motifsPerBar: m.perBar,
       plan,
     });
+    this.view = { startBar: this.phraseStartBar, notes, plan, perBar: m.perBar, motif, chords: barChords };
     for (const n of notes) {
       const list = this.melody.get(n.step) ?? [];
       list.push(n);
