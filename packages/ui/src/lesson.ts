@@ -5,6 +5,15 @@
 import { CHAPTERS, type ChapterMeta, LAYERS, toolName } from "./chapters.ts";
 import { h } from "./index.ts";
 
+/** 予想問題：▶ で聴く前に選ばせる */
+export interface Quiz {
+  q: string;
+  options: string[];
+  correct: number;
+  /** 選んだ後に出す一言 */
+  why: string;
+}
+
 export interface LessonView {
   root: HTMLElement;
   /** 地図（可視化）を置くパネル */
@@ -12,7 +21,7 @@ export interface LessonView {
   /** 選択肢（触る）を置く場所 */
   touch: HTMLElement;
   /** 章の内容を差し替える */
-  show(meta: ChapterMeta, body: { lead: string; touchLabel: string; answer: string; mapCaption: string }): void;
+  show(meta: ChapterMeta, body: { lead: string; touchLabel: string; answer: string; mapCaption: string; quiz?: Quiz }): void;
   /** 前後の章へ移動するときに呼ばれる */
   onNavigate?: (id: string) => void;
 }
@@ -29,7 +38,8 @@ export function lessonLayout(parent: HTMLElement): LessonView {
   const math = h("div", { class: "hl-math hl-lesson-math" });
   const qText = h("div", { class: "hl-lesson-q" });
   const lead = h("div", { class: "hl-note hl-lesson-lead" });
-  const question = h("section", { class: "hl-panel hl-lesson-question" }, h("div", { class: "hl-lesson-label" }, "問い"), qText, lead);
+  const quizBox = h("div", { class: "hl-quiz" });
+  const question = h("section", { class: "hl-panel hl-lesson-question" }, h("div", { class: "hl-lesson-label" }, "問い"), qText, lead, quizBox);
 
   const map = h("section", { class: "hl-panel" });
   const mapCaption = h("div", { class: "hl-note hl-lesson-caption" });
@@ -66,6 +76,7 @@ export function lessonLayout(parent: HTMLElement): LessonView {
       mapCaption.innerHTML = body.mapCaption;
       touchLabel.textContent = body.touchLabel;
       answerBody.innerHTML = body.answer;
+      renderQuiz(quizBox, body.quiz);
       answer.open = false;
       deep.replaceChildren(...meta.tools.map((id) => h("a", { class: "hl-btn", href: `../${id}/` }, toolName(id))));
       const i = ready.findIndex((c) => c.id === meta.id);
@@ -88,4 +99,23 @@ export function lessonLayout(parent: HTMLElement): LessonView {
     },
   };
   return view;
+}
+
+function renderQuiz(box: HTMLElement, quiz: Quiz | undefined) {
+  box.replaceChildren();
+  if (!quiz) return;
+  const result = h("div", { class: "hl-quiz-result", "aria-live": "polite" });
+  const opts = quiz.options.map((o, i) => {
+    const b = h("button", { class: "hl-step", type: "button" }, o);
+    b.addEventListener("click", () => {
+      opts.forEach((x, k) => {
+        x.classList.toggle("right", k === quiz.correct);
+        x.classList.toggle("wrong", k === i && i !== quiz.correct);
+        x.disabled = true;
+      });
+      result.innerHTML = `${i === quiz.correct ? "<b>正解。</b>" : "<b>惜しい。</b>"}${quiz.why} ▶ で確かめよう。`;
+    });
+    return b;
+  });
+  box.append(h("div", { class: "hl-lesson-label", style: "margin-top:10px" }, `予想してから聴く：${quiz.q}`), h("div", { class: "hl-steps" }, ...opts), result);
 }

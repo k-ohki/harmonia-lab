@@ -32,6 +32,7 @@ import {
   FUNC_COLORS,
   h,
   lessonLayout,
+  type Quiz,
   loop,
   pcColor,
   pcColorContinuous,
@@ -58,6 +59,7 @@ interface Variant {
   ratios?: number[];
 }
 interface Content {
+  quiz?: Quiz;
   lead: string;
   touchLabel: string;
   answer: string;
@@ -183,6 +185,7 @@ function closeChord(r: string): number[] {
 
 const CONTENT: Record<string, Content> = {
   prologue: {
+    quiz: { q: "4 組のうち、濁るのはどれ？", options: ["12 と 6", "12 と 8", "12 と 9", "9 と 8"], correct: 3, why: "9:8 だけ比の数が大きい。" },
     lead:
       "伝説によれば、ピタゴラスは鍛冶屋の前を通りかかり、4 本のハンマーの音のうち、ある組は美しく響き、ある組は濁ることに気づいた。重さは <b>12・9・8・6</b>。どの組が澄み、どの組が濁るか、予想してから ▶ で聴いてほしい。",
     touchLabel: "ハンマーの組",
@@ -202,6 +205,7 @@ const CONTENT: Record<string, Content> = {
       "ただし伝説は <b>物理的には誤り</b>。ハンマーの音の高さは重さに比例しない。16 世紀末、ヴィンチェンツォ・ガリレイは、弦に吊るす重りで同じ音程を作るには比を 2 乗しなければならないことを示した。それでも「響きの良さは数の比で書ける」という直感は正しかった。",
   },
   c1: {
+    quiz: { q: "C4（261.6 Hz）の 1 オクターブ上は何 Hz？", options: ["392.4", "523.3", "784.9"], correct: 1, why: "オクターブは ×2。" },
     lead: "C3 → C4 → C5 と鳴らす。周波数は 130.8 → 261.6 → 523.3 Hz。耳にはどう聞こえるか。",
     touchLabel: "鳴らす音",
     mapCaption: "波形の表示幅は 20 ms。高い音ほど同じ幅に多くの山が入る。",
@@ -217,6 +221,7 @@ const CONTENT: Record<string, Content> = {
       "2 倍（オクターブ）違う音は同時に鳴らすとほぼ溶け合い、世界中の多くの音楽で「同じ音名」として扱われる。整数部分がオクターブ、小数部分が音名 —— 音名は <b>円</b> の上に住む。",
   },
   c2: {
+    quiz: { q: "オクターブ以外で、いちばん澄むのは？", options: ["3:2", "5:4", "45:32", "16:15"], correct: 0, why: "数がいちばん小さい比。" },
     lead: "C4 に 2 音目を重ねる。どれが澄み、どれが濁るか。比の数字を見て予想してから ▶。",
     touchLabel: "2 音目の比",
     mapCaption: "下段（白）が重ねた波形。比が単純なら金の縦線（くり返しの周期）が短い間隔で並ぶ。",
@@ -237,6 +242,7 @@ const CONTENT: Record<string, Content> = {
       "② は音色に依存する。鉄琴やガムランの金属打楽器のように倍音が整数倍でない楽器では、澄む比そのものが動く（深掘り：倍音スペクトルで音色を変える）。",
   },
   c3: {
+    quiz: { q: "五度を 4 回積むと、出発点を含めて何音？", options: ["4 音", "5 音", "7 音", "12 音"], correct: 1, why: "出発点 ＋ 4 回 ＝ 5 音（五声）。" },
     lead:
       "いちばん澄む 3:2 だけで音を作る。C に 3/2 を掛け、2 を超えたら半分にする（オクターブ内に折り返す）。古代中国の <b>三分損益法</b>（弦の長さを 1/3 減らす・1/3 増やすを交互に）も、ピタゴラスの音律も、この同じ手続き。何回積むと何が起きるか。",
     touchLabel: "五度を積む回数",
@@ -251,6 +257,7 @@ const CONTENT: Record<string, Content> = {
       "5 音・7 音・12 音で区切りが良いのは、そこで隙間の大きさが 2 種類にそろうから。円は閉じない —— どこかで妥協が要る。",
   },
   c4: {
+    quiz: { q: "12 平均律で、純正からいちばんずれるのは？", options: ["完全五度 3:2", "長三度 5:4", "オクターブ 2:1"], correct: 1, why: "長三度は約 14¢ 広い。五度は 2¢、オクターブは 0¢。" },
     lead: `12 回積んでも ${PYTHAGOREAN_COMMA_CENTS.toFixed(1)} セントのずれが残る。このずれをどこに押し付けるか、あるいは 12 に切ること自体をやめるか —— その答えが <b>音律</b>。世界の音律を同じ円の上に並べて聴く。`,
     touchLabel: "音律",
     mapCaption:
@@ -278,6 +285,7 @@ const CONTENT: Record<string, Content> = {
       "どれが正しいかではなく、何を澄ませ、何を諦めるかの選択。※スレンドロ・マカーム・ラーガの数値は理想化した一例で、実際の音高は楽団・地域・奏者で異なる。",
   },
   c5: {
+    quiz: { q: "琉球音階で、四度の枠の中の音は下から何半音？", options: ["1", "2", "3", "4"], correct: 3, why: "ド・ミ・ファ：ドから 4 半音のミ。" },
     lead:
       "オクターブを切っても、全部の音を使う歌はほとんどない。<b>どの音を選ぶか</b> が音階。同じ「度数の旋律」を、音階だけ取り替えて鳴らす。どこの土地の歌に聞こえるか。",
     touchLabel: "音階（主音はすべて C）",
@@ -291,6 +299,7 @@ const CONTENT: Record<string, Content> = {
       "どの音階も、2 章の澄んだ比 —— 五度 3:2 と四度 4:3 —— を骨組みに持つ。物理が素材の選び方を縛っている。※音階名は理論上のモデルで、実際の演奏の音高は揺れる。",
   },
   c6: {
+    quiz: { q: "格子の上で、4:5:6 と 10:12:15 の形の関係は？", options: ["同じ形・同じ向き", "鏡像（裏返し）", "まったく違う形"], correct: 1, why: "長三和音と短三和音は裏返しの三角形。" },
     lead: "選んだ音を <b>同時に</b> 鳴らす。世界の答えは三和音だけではない。それぞれ、どんな響きか予想してから ▶。",
     touchLabel: "重ね方",
     mapCaption:
@@ -324,6 +333,7 @@ const CONTENT: Record<string, Content> = {
       "<b>ドローン</b> は和音を動かさず、1 つの響きの上で旋律が緊張と解放を作る。中国・日本・アラブ・インドの伝統音楽の多くは、和音の連なりより、旋律の重なり（支声）やドローンを重視する。",
   },
   c7: {
+    quiz: { q: "I–IV–V7–I で、不協和度がいちばん高いのは？", options: ["I", "IV", "V7"], correct: 2, why: "4 音で、ぶつかる倍音が多い。" },
     lead:
       "5 章の長音階の各音の上に、音階の音だけで 3 度ずつ重ねると 7 つの三和音ができる。ローマ数字 I〜vii は「主音から何番目か」のあだ名（大文字 = 長、小文字 = 短）。和音を <b>つなぐ</b> と何が起きるか。",
     touchLabel: "聴く進行",
@@ -341,6 +351,7 @@ const CONTENT: Record<string, Content> = {
       "ただし、これは西洋の長調・短調の文法。沖縄の唄やブルース、旋法の音楽には、この「機能」だけでは説明できない響きがある（→ 8 章「別の文法」）。",
   },
   c8: {
+    quiz: { q: "3 つの伴奏のうち、不協和度の線がいちばん平らなのは？", options: ["動く（機能和声）", "平行", "止まる（ドローン）"], correct: 1, why: "和音が旋律と同じ形のまま動くから。" },
     lead:
       "7 章の「機能」は、和音が動いて緊張と解放を作る文法だった。でも世界には、和音を旋律と一緒に平行に動かす文法も、和音をまったく動かさない文法もある。同じ旋律（五音音階）に 3 通りの伴奏を付けて聴く。",
     touchLabel: "伴奏の文法",
@@ -418,7 +429,7 @@ function go(id: string) {
   chapterId = id;
   const meta = CHAPTERS.find((c) => c.id === id)!;
   const c = content();
-  lesson.show(meta, { lead: c.lead, touchLabel: c.touchLabel, answer: c.answer, mapCaption: c.mapCaption });
+  lesson.show(meta, { lead: c.lead, touchLabel: c.touchLabel, answer: c.answer, mapCaption: c.mapCaption, quiz: c.quiz });
   chips.querySelectorAll<HTMLElement>(".hl-step").forEach((el) => el.classList.toggle("active", el.dataset.id === id));
   history.replaceState(null, "", `#${id}`);
   selectVariant(0);
