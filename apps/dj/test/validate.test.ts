@@ -18,8 +18,12 @@ describe("AI DJ input validation", () => {
     expect(d!.tracks!.kick!.k).toBe(16);
     expect(d!.tracks!.laser).toBeUndefined();
   });
+  it("accepts song-family sections", () => {
+    expect(validate({ section: "chorus", bars: 8, genre: "jpop", modulate: "T2" })).toMatchObject({ section: "chorus", genre: "jpop", modulate: "T2" });
+    expect(validate({ section: "drift", bars: 16, tracks: { arp: { k: 5, n: 16 } } })!.tracks!.arp).toMatchObject({ k: 5, n: 16 });
+  });
   it("rejects plans without a valid section", () => {
-    expect(validate({ section: "chorus", bars: 8 })).toBeNull();
+    expect(validate({ section: "solo", bars: 8 })).toBeNull();
     expect(validate(null)).toBeNull();
   });
 });

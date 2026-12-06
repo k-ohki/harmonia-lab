@@ -7,27 +7,30 @@
  * - 失敗しても音は止まらない（ローカル DJ が続ける）。
  * - アーティファクトとして開いたときはその機能で、それ以外（GitHub Pages）では利用者の API キーで Claude を呼ぶ（artifacts/claude-bridge.ts）。
  */
-import { RECIPE_SLOTS, type RecipeSlot, validateRecipe } from "@harmonia/audio";
+import { INSTRUMENTS, RECIPE_SLOTS, type RecipeSlot, validateRecipe } from "@harmonia/audio";
 import { GENERATOR_IDS, type GeneratorId } from "@harmonia/theory";
 import { type BridgeTool, claudeAvailable, getSample } from "../../../artifacts/claude-bridge.ts";
 import { GENRES, type TrackSpec } from "./genres.ts";
-import type { Decision, SectionKind, Song } from "./song.ts";
+import { type Decision, SECTION_KINDS, type SectionKind, type Song } from "./song.ts";
 import { addSound, cachedRun, hitRun, type LibrarySound, saveRun, sounds } from "./sounds.ts";
 
-const SECTIONS: SectionKind[] = ["intro", "build", "drop", "break", "outro"];
-const TRACKS = ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chords"];
+const SECTIONS: readonly SectionKind[] = SECTION_KINDS;
+const TRACKS = ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chords", "arp"];
 
 export const aiDjAvailable = claudeAvailable;
 
 /** 音の設計に使うモデル（ユーザー指定） */
 export const SOUND_MODEL = "claude-opus-5-5";
 
-const RECIPE_HELP = `音のレシピ（JSON）：{"name":"短い名前","slot":"kick|snare|clap|hatC|hatO|perc|bass|chord","duration":秒(0.05〜4),"baseHz":基準周波数,
+const RECIPE_HELP = `音のレシピ（JSON）：{"name":"短い名前","slot":"${RECIPE_SLOTS.join("|")}","duration":秒(0.05〜4),"baseHz":基準周波数,"sustain":持続音なら true（後半をループして音符の長さだけ伸ばす）,
 "layers":[{"type":"partials","partials":[{"ratio":基音比,"amp":0〜1,"decay":減衰の時定数秒(0=持続)}...最大16],"pitchEnv":{"from":打点の音程倍率,"time":秒},"fm":{"ratio":変調比,"index":深さ,"decay":秒}},
+{"type":"wave","shape":"pulse|triangle|saw|sine","duty":矩形波のデューティ比(0.125/0.25/0.5),"ratio":基音比,"amp":0〜1,"decay":秒(0=持続),"steps":振幅の量子化段数(0=無効、16 でファミコンの三角波)},
 {"type":"noise","amp":0〜1,"attack":秒,"decay":秒,"filter":{"type":"lowpass|highpass|bandpass","hz":周波数,"q":Q,"toHz":終わりの周波数}}] 最大4層,"attack":秒,"drive":0〜1,"gain":0〜0.95,"description":"一言"}
-bass と chord は音程つき（baseHz の高さとして鳴り、再生速度で移調される）。整数でない部分音比（例 1, 2.76, 5.40）は金属的、整数比は弦・声的。`;
+bass・chord・lead（メロディ）・arp（アルペジオ）は音程つき（baseHz の高さとして鳴り、再生速度で移調される）。整数でない部分音比（例 1, 2.76, 5.40）は金属的、整数比は弦・声的。`;
 
-const SYSTEM = `あなたは「群論 DJ」の AI エージェントです。音楽はページ内で数学（群の作用とユークリッド・リズム）から生成され、止まらずに流れています。
+const SYSTEM = `あなたは「群論ミュージック・クリエイター」の AI エージェントです。音楽はページ内で数学（和音は群の作用か定番の進行、旋律はモチーフのクラインの四元群 {e,I,R,RI} による変形、リズムはユークリッド・リズム）から生成され、止まらずに流れています。
+ジャンルには系統があり、セクションの種類が違う：dance（intro, build, drop, break, outro）／song・chip（intro, verse=A メロ, pre=B メロ, chorus=サビ, interlude=間奏）／ambient（intro, drift, interlude）。
+内蔵の楽器（${Object.entries(INSTRUMENTS).map(([id, r]) => `inst:${id}=${r.name}`).join(", ")}）は assign_sound の id に "inst:楽器" と書けば使える。内蔵楽器で足りるなら新しく作らない。
 ユーザーの指示に従い、ツールで変更します。終わったら、何をしたかを 1〜2 文（日本語、数学の言葉を交えて）で答えてください。
 - 新しい音が必要なら create_sound で音のレシピを設計する（波形ではなくレシピ）。ただし「既存の音」で足りるなら assign_sound で再利用し、作らない。
 - 構成の指示（例「だんだん激しく」「次は 3 セクション」）は plan_sections（最大 4 セクション）で予約する。いますぐ変えたいものは apply_now。
@@ -44,6 +47,8 @@ export interface AgentResult {
 export interface AgentHooks {
   /** 音ライブラリの音をスロットに割り当てた（null で内蔵音に戻した） */
   assign(slot: RecipeSlot, sound: LibrarySound | null): void;
+  /** 内蔵楽器をスロットに割り当てた */
+  assignInstrument(slot: RecipeSlot, id: string): void;
 }
 
 /**
@@ -71,6 +76,13 @@ export class DjAgent {
     if (name === "assign_sound") {
       const slot = o.slot as RecipeSlot;
       if (!RECIPE_SLOTS.includes(slot)) throw new Error("slot が不正です");
+      if (typeof o.id === "string" && o.id.startsWith("inst:")) {
+        const id = o.id.slice(5);
+        if (!INSTRUMENTS[id]) throw new Error("その内蔵楽器はありません");
+        this.hooks.assignInstrument(slot, id);
+        actions.push(`内蔵楽器「${INSTRUMENTS[id]!.name}」を ${slot} に`);
+        return { ok: true };
+      }
       const snd = typeof o.id === "string" ? sounds().find((s) => s.id === o.id) ?? null : null;
       if (o.id && !snd) throw new Error("その id の音はありません");
       this.hooks.assign(slot, snd);
@@ -136,7 +148,7 @@ export class DjAgent {
         required: ["recipe"],
         properties: { recipe: { type: "object" }, assign: { type: "boolean" } },
       }),
-      tool("assign_sound", "ライブラリの既存の音（id）をスロットに割り当てる。id を省くと内蔵音に戻す", {
+      tool("assign_sound", "ライブラリの既存の音（id）か内蔵楽器（inst:楽器）をスロットに割り当てる。id を省くと既定の音に戻す", {
         type: "object",
         required: ["slot"],
         properties: { slot: { type: "string", enum: RECIPE_SLOTS }, id: { type: "string" } },
@@ -151,13 +163,14 @@ export class DjAgent {
     const st = this.song.state();
     const compact = {
       genre: st.genre,
+      family: st.family,
       bpm: st.bpm,
       key: st.keyName,
       section: st.section.kind,
       macro: st.macro,
       cycle: st.cycle,
       recentChords: st.recentChords.map((c) => c.chord).join(" "),
-      genres: GENRES.map((g) => g.id).join(","),
+      genres: GENRES.map((g) => `${g.id}(${g.family})`).join(","),
       generators: GENERATOR_IDS.join(","),
     };
     const lib = sounds()
