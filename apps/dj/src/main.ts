@@ -1,10 +1,13 @@
 /**
- * ⑧ 群論 DJ — 群の作用でコード進行を、ユークリッド・リズムでビートを生成し、切れ目なく流す。
+ * ⑧ 群論ミュージック・クリエイター — 群の作用でコード進行を、モチーフのクラインの四元群による変形で旋律を、
+ * ユークリッド・リズムでビートを生成し、切れ目なく流す。ダンス・歌もの・ヒーリング・オルゴール・ファミコン。
  */
 import {
   deleteSample,
   type DrumKind,
   importSampleFile,
+  INSTRUMENTS,
+  sustainLoop,
   loadSamples,
   recordSample,
   type SampleInfo,
@@ -28,7 +31,7 @@ import {
   pcName,
 } from "@harmonia/theory";
 import { createCanvas, createShell, h, loop, pcColor, playButton, select } from "@harmonia/ui";
-import { GENRES } from "./genres.ts";
+import { FAMILY_LABELS, GENRES } from "./genres.ts";
 import { LocalDj } from "./localDj.ts";
 import { type Decision, SECTION_LABELS, Song } from "./song.ts";
 import { DjAgent, SOUND_MODEL } from "./aiDj.ts";
@@ -39,23 +42,28 @@ const song = new Song();
 const localDj = new LocalDj();
 let djMode: "local" | "manual" = "local";
 song.decide = (s) => {
-  if (djMode === "manual") return { section: s.section.kind === "drop" ? "break" : s.section.kind === "break" ? "build" : "drop", bars: s.section.kind === "build" ? 16 : 8, by: "local" };
+  // 手動：いまのセクションを繰り返す（構成は自分で、または AI への指示で）
+  if (djMode === "manual") return { section: s.section.kind, bars: s.section.bars, by: "local" };
   return localDj.decide(s);
 };
 
-const shell = createShell({ title: "⑧ 群論 DJ", subtitle: "進行 = 群の語、ビート = ユークリッド・リズム。切れ目なく生成する", current: "dj" });
+const shell = createShell({
+  title: "⑧ 群論ミュージック・クリエイター",
+  subtitle: "進行 = 群の語、旋律 = モチーフの V₄ 変形、ビート = ユークリッド・リズム。ダンスからオルゴール・ファミコンまで切れ目なく生成する",
+  current: "dj",
+});
 
 // ------------------------------------------------------------------ toolbar
 const play = playButton(async (on) => {
   if (on) {
     await song.init();
     await song.start();
-    log({ section: "intro", bars: 8, message: `開始：${song.g.name} ${song.g.bpm} BPM。${song.g.description}`, by: "local" });
+    log({ section: "intro", bars: song.section.bars, message: `開始：${song.g.name} ${song.g.bpm} BPM。${song.g.description}`, by: "local" });
   } else song.stop();
 });
 const genreSel = select(
   "ジャンル",
-  GENRES.map((g) => ({ value: g.id, label: `${g.name}（${g.bpm}）` })),
+  GENRES.map((g) => ({ value: g.id, label: `${FAMILY_LABELS[g.family]}｜${g.name}（${g.bpm}）` })),
   song.g.id,
   (v) => {
     song.setGenre(v, 4);
@@ -66,7 +74,7 @@ const djSel = select(
   "DJ",
   [
     { value: "local", label: "ローカル DJ（自動）" },
-    { value: "manual", label: "手動" },
+    { value: "manual", label: "手動（セクションを繰り返す）" },
   ],
   djMode,
   (v) => (djMode = v as typeof djMode),
@@ -82,6 +90,34 @@ const tensionS = slider("緊張（調の外・七の和音）", () => song.macro
 shell.toolbar.append(play.el, genreSel.el, djSel.el, energyS.el, complexS.el, tensionS.el);
 shell.toolbar.append(soundControls());
 
+// ------------------------------------------------------------------ 楽器（内蔵のレシピ）
+/** スロットごとの楽器の上書き（"" = ジャンルの既定、"-" = 内蔵の合成音） */
+const instOverride: Partial<Record<Slot, string>> = {};
+const PITCHED: { slot: Slot; label: string }[] = [
+  { slot: "lead", label: "メロディ" },
+  { slot: "arp", label: "アルペジオ" },
+  { slot: "chord", label: "和音" },
+  { slot: "bass", label: "ベース" },
+];
+const instSels = PITCHED.map(({ slot, label }) =>
+  select(
+    label,
+    [
+      { value: "", label: "ジャンルの既定" },
+      { value: "-", label: slot === "chord" ? "合成器（加算合成）" : slot === "bass" ? "内蔵ベース" : "なし" },
+      ...Object.entries(INSTRUMENTS).map(([id, r]) => ({ value: id, label: r.name })),
+    ],
+    "",
+    (v) => {
+      if (v) instOverride[slot] = v;
+      else delete instOverride[slot];
+      applyAssignments();
+    },
+  ),
+);
+shell.toolbar.append(...instSels.map((x) => x.el));
+song.onGenreChange = () => applyAssignments();
+
 // ------------------------------------------------------------------ layout
 const cayleyPanel = h("section", { class: "hl-panel", style: "padding:0;overflow:hidden" });
 const cayleyView = createCanvas(cayleyPanel, { aspect: 1, maxHeight: 560 });
@@ -92,7 +128,7 @@ rhythmPanel.append(trackEditor);
 shell.main.append(h("div", { class: "hl-grid2" }, cayleyPanel, rhythmPanel));
 
 const timelinePanel = h("section", { class: "hl-panel" }, h("h2", {}, "構成と和音"));
-const timelineView = createCanvas(timelinePanel, { height: 120 });
+const timelineView = createCanvas(timelinePanel, { height: 140 });
 shell.main.append(timelinePanel);
 
 const djPanel = h("section", { class: "hl-panel" }, h("h2", {}, "DJ のひとこと"));
@@ -134,7 +170,18 @@ clearBtn.addEventListener("click", () => {
   renderUsage();
 });
 agentPanel.append(h("div", { class: "hl-toolbar" }, cmdIn, sendBtn, redoBtn), exBox, aiStatus, keyBox, usageEl, h("h2", {}, "音ライブラリ（AI が設計した音のレシピ）"), libList, h("div", { class: "hl-toolbar" }, clearBtn));
-const agent = new DjAgent(song, { assign: (slot, snd) => assignLibrary(slot, snd) });
+const agent = new DjAgent(song, {
+  assign: (slot, snd) => assignLibrary(slot, snd),
+  assignInstrument: (slot, id) => {
+    if (assignments[slot]) {
+      delete assignments[slot];
+      saveAssign();
+    }
+    instOverride[slot] = id;
+    instSels[PITCHED.findIndex((p) => p.slot === slot)]?.set(id);
+    applyAssignments();
+  },
+});
 
 function renderUsage() {
   const t = agent.total;
@@ -344,7 +391,7 @@ function renderTracks() {
   trackEditor.textContent = lines.join("\n");
 }
 
-const TRACK_LABEL: Record<string, string> = { kick: "キック", snare: "スネア", clap: "クラップ", hatC: "ハット", hatO: "オープン", perc: "パーカス", bass: "ベース", chords: "和音" };
+const TRACK_LABEL: Record<string, string> = { kick: "キック", snare: "スネア", clap: "クラップ", hatC: "ハット", hatO: "オープン", perc: "パーカス", bass: "ベース", chords: "和音", arp: "アルペジオ", lead: "メロディ" };
 const GEN_COLORS: Record<GeneratorId, string> = {
   T5: "#f5c46b", T7: "#e8a54b", T2: "#9fd27a", T10: "#6fbf73", T3: "#7fb4ff", T9: "#5c8fe0", T4: "#c49bff", T8: "#9a6be0",
   P: "#ff7a85", L: "#7be0d0", R: "#ffb070", F: "#aab2c5",
@@ -362,6 +409,8 @@ const SLOTS: { value: string; label: string }[] = [
   { value: "perc", label: "パーカッション" },
   { value: "bass", label: "ベース（音程つき）" },
   { value: "chord", label: "和音（音程つき）" },
+  { value: "lead", label: "メロディ（音程つき）" },
+  { value: "arp", label: "アルペジオ（音程つき）" },
 ];
 const recBtn = h("button", { class: "hl-btn", type: "button" }, "● 録音（最大 5 秒）");
 const fileIn = h("input", { type: "file", accept: "audio/*", style: "display:none" });
@@ -545,16 +594,36 @@ function createMiniPartials(s: SampleInfo): HTMLCanvasElement {
   return c;
 }
 
+/** 内蔵楽器の波形（楽器 id ごとに 1 回だけ合成） */
+const instCache = new Map<string, { data: Float32Array; f0: number | null; loop: { start: number; end: number } | null }>();
+function instrumentData(id: string) {
+  let c = instCache.get(id);
+  if (!c) {
+    const r = INSTRUMENTS[id]!;
+    c = { data: renderRecipe(r, song.ctx.sampleRate), f0: isPitchedSlot(r.slot) ? r.baseHz : null, loop: sustainLoop(r) };
+    instCache.set(id, c);
+  }
+  return c;
+}
+
+/** 優先順：録音・AI の音の割り当て ＞ 楽器の選択 ＞ ジャンルの既定の楽器 ＞ 内蔵の音 */
 function applyAssignments() {
-  for (const slot of ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chord"] as Slot[]) {
+  for (const slot of ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chord", "lead", "arp"] as Slot[]) {
     const id = assignments[slot];
     const snd = id ? sounds().find((x) => x.id === id) : undefined;
+    const sample = id ? samples.find((x) => x.id === id) : undefined;
+    const inst = instOverride[slot] ?? song.g.sounds?.[slot];
     if (snd) {
       // AI のレシピ：ここで合成（数百ミリ秒の計算だけで、AI は呼ばない）
       const data = renderRecipe(snd.recipe, song.ctx.sampleRate);
-      song.groove.assignData(slot, data, song.ctx.sampleRate, isPitchedSlot(snd.recipe.slot) ? snd.recipe.baseHz : null);
-    } else song.groove.assign(slot, samples.find((x) => x.id === id) ?? null);
+      song.groove.assignData(slot, data, song.ctx.sampleRate, isPitchedSlot(snd.recipe.slot) ? snd.recipe.baseHz : null, sustainLoop(snd.recipe));
+    } else if (sample) song.groove.assign(slot, sample);
+    else if (inst && inst !== "-" && INSTRUMENTS[inst]) {
+      const c = instrumentData(inst);
+      song.groove.assignData(slot, c.data, song.ctx.sampleRate, c.f0, c.loop, INSTRUMENTS[inst]!.sustain ? 0.25 : 0.04);
+    } else song.groove.unassign(slot);
   }
+  if (song.synthFailed) song.groove.useBuiltinChordSample();
 }
 
 if (micBlockedByPolicy() || !navigator.mediaDevices?.getUserMedia) {
@@ -740,7 +809,7 @@ function drawTimeline(bar: number, step: number) {
   const barsShown = Math.max(16, s.bars);
   const x0 = 10;
   const bw = (W - 20) / barsShown;
-  const COLORS: Record<string, string> = { intro: "#7fb4ff", build: "#f5c46b", drop: "#ff7a85", break: "#7be0b0", outro: "#aab2c5" };
+  const COLORS: Record<string, string> = { intro: "#7fb4ff", build: "#f5c46b", drop: "#ff7a85", break: "#7be0b0", outro: "#aab2c5", verse: "#7fb4ff", pre: "#f5c46b", chorus: "#ff7a85", interlude: "#7be0b0", drift: "#b89cff" };
   ctx.fillStyle = COLORS[s.kind] + "33";
   ctx.fillRect(x0, 8, s.bars * bw, 26);
   ctx.fillStyle = COLORS[s.kind]!;
@@ -771,7 +840,10 @@ function drawTimeline(bar: number, step: number) {
   });
   ctx.fillStyle = "rgba(139,147,167,0.9)";
   ctx.font = "11px system-ui, sans-serif";
-  ctx.fillText("和音の下の記号 = その和音に来るのに使った生成元", x0, H - 4);
+  ctx.fillText("和音の下の記号 = その和音に来るのに使った生成元（定番の進行のときは無し）", x0, H - 4);
+  ctx.fillStyle = "rgba(232,235,242,0.85)";
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText(song.phraseInfo, x0, H - 22, W - 20);
 }
 
 renderWeights();

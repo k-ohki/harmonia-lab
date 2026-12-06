@@ -7,11 +7,20 @@ import {
   type DrumKind,
   GrooveMachine,
   leadVoices,
+  type Slot,
   Transport,
 } from "@harmonia/audio";
 import {
+  arpeggio,
+  buildPhrase,
   type Chord,
   euclid,
+  type MelodyNote,
+  type Motif,
+  type MotifTransform,
+  randomMotif,
+  romanProgression,
+  SCALES,
   generatePhrase,
   type GeneratorId,
   type GroupStep,
@@ -24,18 +33,54 @@ import {
 } from "@harmonia/theory";
 import { type GenreSpec, genre, type TrackSpec } from "./genres.ts";
 
-export type SectionKind = "intro" | "build" | "drop" | "break" | "outro";
+export type SectionKind = "intro" | "build" | "drop" | "break" | "outro" | "verse" | "pre" | "chorus" | "interlude" | "drift";
+export const SECTION_KINDS: readonly SectionKind[] = ["intro", "build", "drop", "break", "outro", "verse", "pre", "chorus", "interlude", "drift"];
 
-export const SECTION_LABELS: Record<SectionKind, string> = { intro: "イントロ", build: "ビルド", drop: "ドロップ", break: "ブレイク", outro: "アウトロ" };
+export const SECTION_LABELS: Record<SectionKind, string> = {
+  intro: "イントロ",
+  build: "ビルド",
+  drop: "ドロップ",
+  break: "ブレイク",
+  outro: "アウトロ",
+  verse: "A メロ",
+  pre: "B メロ",
+  chorus: "サビ",
+  interlude: "間奏",
+  drift: "漂う",
+};
 
 /** セクションごとに鳴らすトラック */
 const ACTIVE: Record<SectionKind, readonly string[]> = {
-  intro: ["kick", "hatC", "perc"],
-  build: ["kick", "hatC", "snare", "clap", "chords", "bass"],
-  drop: ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chords"],
-  break: ["chords", "perc", "hatO"],
-  outro: ["kick", "hatC", "chords"],
+  intro: ["kick", "hatC", "perc", "arp"],
+  build: ["kick", "hatC", "snare", "clap", "chords", "bass", "arp"],
+  drop: ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chords", "arp", "lead"],
+  break: ["chords", "perc", "hatO", "arp"],
+  outro: ["kick", "hatC", "chords", "arp"],
+  verse: ["kick", "snare", "hatC", "bass", "chords", "lead"],
+  pre: ["kick", "snare", "clap", "hatC", "bass", "chords", "arp", "lead"],
+  chorus: ["kick", "snare", "clap", "hatC", "hatO", "perc", "bass", "chords", "arp", "lead"],
+  interlude: ["kick", "hatC", "bass", "chords", "arp", "lead"],
+  drift: ["bass", "chords", "arp", "lead", "perc"],
 };
+
+/**
+ * セクションごとのモチーフの並べ方：クラインの四元群 {e, I, R, RI} の元と、音階上の移調（度数）の組。
+ * 同じ種類のセクション（2 回目のサビなど）は同じモチーフを使うので、曲として覚えられる。
+ */
+export const MOTIF_PLANS: Record<SectionKind, [MotifTransform, number][]> = {
+  intro: [["e", 0], ["R", 0]],
+  verse: [["e", 0], ["R", 0], ["e", 1], ["RI", -1]],
+  pre: [["e", 1], ["e", 2], ["I", 3], ["e", 3]],
+  chorus: [["e", 4], ["I", 4], ["e", 2], ["R", 3]],
+  interlude: [["R", 2], ["RI", 0], ["e", 1], ["I", 0]],
+  drift: [["e", 0], ["I", 0], ["R", 2], ["RI", 1]],
+  build: [["e", 0], ["e", 1], ["e", 2], ["e", 3]],
+  drop: [["e", 4], ["I", 4], ["e", 2], ["R", 3]],
+  break: [["RI", 0], ["R", 0]],
+  outro: [["R", 0], ["RI", 0]],
+};
+
+const PLAN_LABEL = (p: [MotifTransform, number][]) => p.map(([t, k]) => `${k ? `T${k}·` : ""}${t === "e" ? "" : `${t}·`}m`).join(", ");
 
 export interface Macro {
   /** 0..1：音数・音量・フィルター */
@@ -89,6 +134,7 @@ export interface SongState {
   bar: number;
   chord: string;
   recentChords: { chord: string; gen: string | null }[];
+  family: string;
   weights: Partial<Record<GeneratorId, number>>;
   cycle: GeneratorId[] | null;
   tracks: Record<string, TrackSpec>;
@@ -119,6 +165,17 @@ export class Song {
   private voicing: number[] | null = null;
   private rng: Rng;
   private pending: Decision[] = [];
+  /** 現在のフレーズのメロディ（フレーズ先頭からのステップ → 音） */
+  private melody = new Map<number, MelodyNote[]>();
+  private motifs = new Map<SectionKind, Motif>();
+  private arpNotes: number[] = [];
+  private arpIdx = 0;
+  /** 合成器（AudioWorklet）が使えないとき true */
+  synthFailed = false;
+  /** ジャンルが変わったとき（内蔵楽器の割り当て直しに使う） */
+  onGenreChange: ((g: GenreSpec) => void) | null = null;
+  /** いまのフレーズの説明（どの進行・どのモチーフ変形か） */
+  phraseInfo = "";
 
   constructor(seed = Date.now()) {
     this.ctx = new AudioContext({ latencyHint: "interactive" });
@@ -142,11 +199,13 @@ export class Song {
     } catch (e) {
       // AudioWorklet が使えない環境：和音は内蔵サンプルで鳴らし、ドラムとベースは続ける
       console.warn("synth unavailable, using sample chords", e);
+      this.synthFailed = true;
       this.groove.useBuiltinChordSample();
     }
     this.chordEvents = [];
     this.voicing = null;
-    this.section = { kind: "intro", bars: 8, startBar: 0 };
+    this.motifs.clear();
+    this.section = { kind: "intro", bars: this.g.family === "dance" ? 8 : 4, startBar: 0 };
     this.newPhrase(0);
     this.transport.start();
   }
@@ -161,8 +220,10 @@ export class Song {
   }
 
   setGenre(id: string, rampBars = 4) {
+    const prevFamily = this.g?.family;
     this.g = genre(id);
-    this.tracks = { ...this.g.drums, bass: this.g.bass, chords: this.g.chords } as Record<string, TrackSpec>;
+    this.tracks = { ...this.g.drums, bass: this.g.bass, chords: this.g.chords, ...(this.g.arp ? { arp: this.g.arp } : {}) } as Record<string, TrackSpec>;
+    if (prevFamily && prevFamily !== this.g.family) this.motifs.clear();
     this.transport.swing = this.g.swing;
     this.transport.stepsPerBar = this.g.stepsPerBar;
     if (rampBars > 0 && this.transport.running) this.transport.rampBpm(this.g.bpm, rampBars);
@@ -170,6 +231,7 @@ export class Song {
     this.groove.setBassCutoff(this.g.bass.cutoff);
     if (this.g.harmony.minor && this.current.quality.id === "maj" && !this.transport.running) this.current = makeChord(this.key + 9, "min");
     this.updateWeights();
+    this.onGenreChange?.(this.g);
   }
 
   setMacro(m: Partial<Macro>) {
@@ -206,6 +268,7 @@ export class Song {
       bar: this.transport.position(now)?.bar ?? 0,
       chord: cur?.chord.name ?? this.current.name,
       recentChords: this.chordEvents.slice(-8).map((e) => ({ chord: e.chord.name, gen: e.gen })),
+      family: this.g.family,
       weights: { ...this.weights },
       cycle: this.cycle,
       tracks: structuredClone(this.tracks),
@@ -288,6 +351,11 @@ export class Song {
       const mean = this.voicing.reduce((a, b) => a + b, 0) / this.voicing.length;
       if (mean > 70) this.voicing = this.voicing.map((m) => m - 12);
       if (mean < 54) this.voicing = this.voicing.map((m) => m + 12);
+      const a = this.g.arp;
+      if (a) {
+        this.arpNotes = arpeggio(this.voicing.map((m) => m + a.shift), a.pattern, 64, a.octaves, this.rng);
+        this.arpIdx = 0;
+      }
     }
   }
 
@@ -296,6 +364,10 @@ export class Song {
     const s = this.section;
     const barDur = this.transport.stepDur() * this.transport.stepsPerBar;
     const e = this.macro.energy;
+    if (this.g.family !== "dance") {
+      this.groove.openFilter(time);
+      return;
+    }
     if (s.kind === "build") {
       this.groove.sweep(500, 14000, time, s.bars * barDur);
       this.groove.riser(time + (s.bars - 2) * barDur, 2 * barDur, 0.12 + 0.15 * e);
@@ -310,7 +382,59 @@ export class Song {
     this.phraseStartBar = bar;
     const t = this.macro.tension;
     const chords = Math.max(1, Math.ceil(8 / this.g.harmony.barsPerChord));
-    this.phrase = generatePhrase(
+    const progs = this.g.harmony.progressions;
+    // 定番の進行：複雑さが低く、周期モード・重みの直接指定が無いとき
+    if (progs?.length && !this.cycle && !this.weightsOverride && this.rng() > this.macro.complexity * 1.2) {
+      const tokens = progs[Math.floor(this.rng() * progs.length)]!;
+      const steps = romanProgression(tokens, this.key);
+      this.phrase = Array.from({ length: chords }, (_, i) => {
+        const c = steps[i % steps.length]!.chord;
+        return { chord: c, triad: toTriad(c), gen: null };
+      });
+      this.phraseInfo = `進行：${tokens}`;
+    } else {
+      this.phrase = this.groupPhrase(chords, t);
+      this.phraseInfo = `進行：群の語 ${this.phrase.map((p) => p.gen ?? "·").join(" ")}`;
+    }
+    this.buildMelody();
+  }
+
+  /** モチーフを（セクションの種類ごとに 1 つ）作り、変形を並べてメロディにする */
+  private buildMelody() {
+    this.melody.clear();
+    const m = this.g.melody;
+    if (!m) return;
+    const kind = this.section.kind;
+    let motif = this.motifs.get(kind);
+    if (!motif) {
+      motif = randomMotif(this.rng, m.notes, this.g.stepsPerBar / m.perBar, 0.15 + 0.3 * this.macro.tension);
+      this.motifs.set(kind, motif);
+    }
+    const bpc = this.g.harmony.barsPerChord;
+    const chords = Array.from({ length: 8 }, (_, b) => this.phrase[Math.floor(b / bpc) % this.phrase.length]!.triad);
+    const scale = SCALES[m.scale];
+    const minorish = m.scale === "minor" || m.scale === "minorPentatonic" || m.scale === "harmonicMinor" || m.scale === "dorian";
+    const plan = MOTIF_PLANS[kind];
+    const notes = buildPhrase(motif, {
+      keyPc: minorish ? this.key + 9 : this.key,
+      scale,
+      center: m.center,
+      bars: 8,
+      stepsPerBar: this.g.stepsPerBar,
+      chords,
+      motifsPerBar: m.perBar,
+      plan,
+    });
+    for (const n of notes) {
+      const list = this.melody.get(n.step) ?? [];
+      list.push(n);
+      this.melody.set(n.step, list);
+    }
+    this.phraseInfo += `　旋律：${PLAN_LABEL(plan)}（m = [${motif.degrees.join(", ")}]）`;
+  }
+
+  private groupPhrase(chords: number, t: number) {
+    return generatePhrase(
       this.current,
       chords,
       {
@@ -352,9 +476,22 @@ export class Song {
       const v = this.hitAt(this.tracks[kind], bar, step);
       if (!v) continue;
       this.groove.hit(kind, time, v * accent * (0.6 + 0.4 * e));
-      if (kind === "kick") {
+      if (kind === "kick" && this.g.family === "dance") {
         this.groove.duck(time, 0.35 + 0.3 * (1 - e));
         this.synth.duck(time, 0.45);
+      }
+    }
+    // メロディ
+    if (active.has("lead") && this.groove.has("lead")) {
+      const idx = (bar - this.phraseStartBar) * this.transport.stepsPerBar + step;
+      for (const n of this.melody.get(idx) ?? []) this.groove.note("lead", time, midiToFreq(n.midi), n.dur * dur * 0.92, (this.g.melody?.vel ?? 0.8) * (0.7 + 0.3 * e));
+    }
+    // アルペジオ
+    if (active.has("arp") && this.g.arp && this.arpNotes.length && this.groove.has("arp")) {
+      const v = this.hitAt(this.tracks.arp, bar, step);
+      if (v) {
+        const m = this.arpNotes[this.arpIdx++ % this.arpNotes.length]!;
+        this.groove.note("arp", time, midiToFreq(m), this.g.arp.len * dur * 0.9, v * (0.6 + 0.4 * e));
       }
     }
     // ビルドの最後 4 小節：スネアの連打（だんだん細かく）
@@ -389,7 +526,7 @@ export class Song {
         const freqs = this.voicing.map((m) => midiToFreq(m));
         if (this.groove.hasChordSample()) {
           const len = breakPad ? dur * this.transport.stepsPerBar : dur * this.g.chords.durSteps;
-          for (const f of freqs) this.groove.note("chord", time, f, len, 0.5);
+          for (const f of freqs) this.groove.note("chord", time, f, len, 0.35 + 0.25 * e);
         } else {
           this.synth.play(freqs, { at: time, strike: true, decay: true, attack: 0.01 });
         }
