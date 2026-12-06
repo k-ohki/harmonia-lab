@@ -23,7 +23,7 @@ export type TimbreId = "metal" | "theremin" | "harmonic";
 export type PlayStyle = "strike" | "sustain";
 
 export interface Timbre {
-  id: TimbreId;
+  id: TimbreId | "sample";
   label: string;
   description: string;
   partials: readonly PartialSpec[];

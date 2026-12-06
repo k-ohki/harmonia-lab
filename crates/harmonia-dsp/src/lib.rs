@@ -9,6 +9,7 @@
 //! （AudioWorklet 内で `new WebAssembly.Instance(module, {})` だけで動かすため）。
 
 pub mod dissonance;
+pub mod drums;
 pub mod dft;
 pub mod synth;
 
@@ -122,4 +123,11 @@ pub extern "C" fn pc_dft(mask: u32, out: *mut f32) {
         out[2 * k] = *re as f32;
         out[2 * k + 1] = *im as f32;
     }
+}
+
+/// ドラム・ベースの音（drums::KICK など）を out に n サンプル書く。p1, p2 は調整値（0 で既定）
+#[no_mangle]
+pub extern "C" fn render_drum(kind: u32, sample_rate: f32, out: *mut f32, n: u32, p1: f32, p2: f32) {
+    let out = unsafe { std::slice::from_raw_parts_mut(out, n as usize) };
+    drums::render(kind, sample_rate as f64, out, p1 as f64, p2 as f64);
 }
