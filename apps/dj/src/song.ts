@@ -23,6 +23,8 @@ import {
   SCALES,
   SCALE_TONIC_OFFSET,
   type ScaleId,
+  TEMPERAMENTS,
+  type Temperament,
   generatePhrase,
   type GeneratorId,
   type GroupStep,
@@ -172,6 +174,12 @@ export class Song {
   private motifs = new Map<SectionKind, Motif>();
   /** 旋律の音階の上書き（null = ジャンルの既定）。学ぶ 5 章の音階をここで使える */
   scaleOverride: ScaleId | null = null;
+  /**
+   * 音律（null = 12 平均律）。学ぶ 4 章の音律をここで使える。
+   * 12 音の音律（三分損益・ピタゴラス・中全音）：進行はそのまま、すべての音を調の主音から測ったセントに付け替える。
+   * 12 音以外（五声・純正律・スレンドロ・マカーム・ラーガ）：旋律はその音律の音で作り、和音の代わりにドローン（主音と五度）を鳴らす。
+   */
+  temperament: Temperament | null = null;
   private arpNotes: number[] = [];
   private arpIdx = 0;
   /** 合成器（AudioWorklet）が使えないとき true */
@@ -232,6 +240,34 @@ export class Song {
 
   get playing() {
     return this.transport.running;
+  }
+
+  /** 音律を変える。次の小節で旋律を作り直す */
+  setTemperament(id: string | null) {
+    this.temperament = id ? (TEMPERAMENTS.find((t) => t.id === id) ?? null) : null;
+    if (this.temperament?.id === "12tet") this.temperament = null;
+    this.rebuild = true;
+  }
+
+  /** 12 音以外の音律（和音の代わりにドローン） */
+  get droneMode(): boolean {
+    return !!this.temperament && this.temperament.cents.length !== 12;
+  }
+
+  /** MIDI（整数）→ 周波数。12 音の音律なら主音から測ったセントに付け替える */
+  freq(m: number): number {
+    const t = this.temperament;
+    if (!t || t.cents.length !== 12 || !Number.isInteger(m)) return midiToFreq(m);
+    const rel = mod12(m - this.key);
+    return midiToFreq(m - rel) * 2 ** (t.cents[rel]! / 1200);
+  }
+
+  /** ドローン：主音と、その音律で 3:2 に最も近い音（無ければオクターブ） */
+  private droneMidis(base: number): number[] {
+    const t = this.temperament!;
+    const fifth = t.cents.reduce((b, c) => (Math.abs(c - 702) < Math.abs(b - 702) ? c : b), 0);
+    const tonic = base + mod12(this.key - base);
+    return [tonic, Math.abs(fifth - 702) < 60 ? tonic + fifth / 100 : tonic + 12, tonic + 12];
   }
 
   /** 旋律の音階を変える。次の小節で旋律を作り直す */
@@ -439,15 +475,17 @@ export class Song {
     const bpc = this.g.harmony.barsPerChord;
     const chords = Array.from({ length: 8 }, (_, b) => this.phrase[Math.floor(b / bpc) % this.phrase.length]!.triad);
     const scaleId = this.scaleOverride ?? m.scale;
-    const scale = SCALES[scaleId];
+    const drone = this.droneMode;
+    // 12 音以外の音律では、音階 = その音律の音（半音単位の実数）、主音 = 調の主音、和音への吸着なし
+    const scale = drone ? this.temperament!.cents.map((c) => c / 100) : SCALES[scaleId];
     const plan = MOTIF_PLANS[kind];
     const notes = buildPhrase(motif, {
-      keyPc: this.key + SCALE_TONIC_OFFSET[scaleId],
+      keyPc: drone ? this.key : this.key + SCALE_TONIC_OFFSET[scaleId],
       scale,
       center: m.center,
       bars: 8,
       stepsPerBar: this.g.stepsPerBar,
-      chords,
+      chords: drone ? [] : chords,
       motifsPerBar: m.perBar,
       plan,
     });
@@ -458,6 +496,7 @@ export class Song {
       this.melody.set(n.step, list);
     }
     this.phraseInfo += `　旋律：${PLAN_LABEL(plan)}（m = [${motif.degrees.join(", ")}]）`;
+    if (this.temperament) this.phraseInfo += `　音律：${this.temperament.name}${drone ? "（和音の代わりにドローン）" : ""}`;
   }
 
   private groupPhrase(chords: number, t: number) {
@@ -511,14 +550,22 @@ export class Song {
     // メロディ
     if (active.has("lead") && this.groove.has("lead")) {
       const idx = (bar - this.phraseStartBar) * this.transport.stepsPerBar + step;
-      for (const n of this.melody.get(idx) ?? []) this.groove.note("lead", time, midiToFreq(n.midi), n.dur * dur * 0.92, (this.g.melody?.vel ?? 0.8) * (0.7 + 0.3 * e));
+      for (const n of this.melody.get(idx) ?? []) this.groove.note("lead", time, this.freq(n.midi), n.dur * dur * 0.92, (this.g.melody?.vel ?? 0.8) * (0.7 + 0.3 * e));
     }
     // アルペジオ
     if (active.has("arp") && this.g.arp && this.arpNotes.length && this.groove.has("arp")) {
       const v = this.hitAt(this.tracks.arp, bar, step);
       if (v) {
-        const m = this.arpNotes[this.arpIdx++ % this.arpNotes.length]!;
-        this.groove.note("arp", time, midiToFreq(m), this.g.arp.len * dur * 0.9, v * (0.6 + 0.4 * e));
+        let f: number;
+        if (this.droneMode) {
+          // 音律の音を 2 オクターブ上下する
+          const cs = this.temperament!.cents;
+          const n = cs.length;
+          const i = this.arpIdx++ % (4 * n);
+          const k = i < 2 * n ? i : 4 * n - i;
+          f = midiToFreq(60 + this.key + 12 * Math.floor(k / n) + cs[k % n]! / 100);
+        } else f = this.freq(this.arpNotes[this.arpIdx++ % this.arpNotes.length]!);
+        this.groove.note("arp", time, f, this.g.arp.len * dur * 0.9, v * (0.6 + 0.4 * e));
       }
     }
     // ビルドの最後 4 小節：スネアの連打（だんだん細かく）
@@ -533,16 +580,16 @@ export class Song {
       if (v && this.voicing) {
         const b = this.g.bass;
         const root = this.current.root;
-        const baseMidi = 12 * (b.octave + 1) + mod12(root);
+        const baseMidi = 12 * (b.octave + 1) + mod12(this.droneMode ? this.key : root);
         let midi = baseMidi;
         if (b.style === "octave" && step % 8 >= 4) midi += 12;
-        if (b.style === "arp") {
+        if (b.style === "arp" && !this.droneMode) {
           const tones = toTriad(this.current).pcs.map((pc) => 12 * (b.octave + 1) + mod12(pc));
           midi = tones[(bar * this.transport.stepsPerBar + step) % tones.length]!;
           if (midi < baseMidi) midi += 12;
         }
         const len = b.style === "long" ? dur * 6 : dur * 1.6;
-        this.groove.note("bass", time, midiToFreq(midi), len, v * (0.7 + 0.3 * e));
+        this.groove.note("bass", time, this.freq(midi), len, v * (0.7 + 0.3 * e));
       }
     }
     // 和音
@@ -550,7 +597,7 @@ export class Song {
       const v = this.hitAt(this.tracks.chords, bar, step);
       const breakPad = s.kind === "break" && step === 0;
       if (v || breakPad) {
-        const freqs = this.voicing.map((m) => midiToFreq(m));
+        const freqs = this.droneMode ? this.droneMidis(48).map((m) => midiToFreq(m)) : this.voicing.map((m) => this.freq(m));
         if (this.groove.hasChordSample()) {
           const len = breakPad ? dur * this.transport.stepsPerBar : dur * this.g.chords.durSteps;
           for (const f of freqs) this.groove.note("chord", time, f, len, 0.35 + 0.25 * e);

@@ -31,6 +31,7 @@ import {
   pcName,
   SCALE_LABELS,
   type ScaleId,
+  TEMPERAMENTS,
 } from "@harmonia/theory";
 import { createCanvas, createShell, h, loop, pcColor, playButton, select } from "@harmonia/ui";
 import { FAMILY_LABELS, GENRES } from "./genres.ts";
@@ -78,6 +79,12 @@ const scaleSel = select(
   "",
   (v) => song.setScale(v ? (v as ScaleId) : null),
 );
+const temperamentSel = select(
+  "音律",
+  TEMPERAMENTS.map((t) => ({ value: t.id, label: `${t.name}${t.id === "12tet" ? "" : t.cents.length === 12 ? "（進行を付け替え）" : "（ドローン）"}`, group: t.region })),
+  "12tet",
+  (v) => song.setTemperament(v),
+);
 const djSel = select(
   "DJ",
   [
@@ -95,7 +102,7 @@ function slider(label: string, get: () => number, set: (v: number) => void) {
 const energyS = slider("エネルギー", () => song.macro.energy, (v) => song.setMacro({ energy: v }));
 const complexS = slider("複雑さ（生成元の多様さ）", () => song.macro.complexity, (v) => song.setMacro({ complexity: v }));
 const tensionS = slider("緊張（調の外・七の和音）", () => song.macro.tension, (v) => song.setMacro({ tension: v }));
-shell.toolbar.append(play.el, genreSel.el, scaleSel.el, djSel.el, energyS.el, complexS.el, tensionS.el);
+shell.toolbar.append(play.el, genreSel.el, scaleSel.el, temperamentSel.el, djSel.el, energyS.el, complexS.el, tensionS.el);
 shell.toolbar.append(soundControls());
 
 // ------------------------------------------------------------------ 楽器（内蔵のレシピ）
