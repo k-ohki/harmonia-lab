@@ -137,7 +137,13 @@ export class Song {
 
   async start() {
     await this.ctx.resume();
-    await this.synth.start();
+    try {
+      await this.synth.start();
+    } catch (e) {
+      // AudioWorklet が使えない環境：和音は内蔵サンプルで鳴らし、ドラムとベースは続ける
+      console.warn("synth unavailable, using sample chords", e);
+      this.groove.useBuiltinChordSample();
+    }
     this.chordEvents = [];
     this.voicing = null;
     this.section = { kind: "intro", bars: 8, startBar: 0 };

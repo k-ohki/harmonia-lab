@@ -15,6 +15,7 @@
 | [④ トネッツ](https://k-ohki.github.io/harmonia-lab/tonnetz/) | トーラス上の三和音と P / L / R |
 | [⑥ 進行](https://k-ohki.github.io/harmonia-lab/progression/) | 和音空間の軌跡と緊張度 |
 | [⑦ 純正の和声](https://k-ohki.github.io/harmonia-lab/pure-harmony/) | 適応純正律とコンマ・ポンプ |
+| [⑧ 群論 DJ](https://k-ohki.github.io/harmonia-lab/dj/) | 群の作用で進行を、ユークリッド・リズムでビートを生成して切れ目なく流す。録音した音も楽器に。AI DJ は [artifacts/](./artifacts/README.md) 参照 |
 
 技術：TypeScript / Vite / pnpm、Rust → WASM、AudioWorklet、WebGPU。
 
