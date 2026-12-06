@@ -21,6 +21,8 @@ import {
   randomMotif,
   romanProgression,
   SCALES,
+  SCALE_TONIC_OFFSET,
+  type ScaleId,
   generatePhrase,
   type GeneratorId,
   type GroupStep,
@@ -168,6 +170,8 @@ export class Song {
   /** 現在のフレーズのメロディ（フレーズ先頭からのステップ → 音） */
   private melody = new Map<number, MelodyNote[]>();
   private motifs = new Map<SectionKind, Motif>();
+  /** 旋律の音階の上書き（null = ジャンルの既定）。学ぶ 5 章の音階をここで使える */
+  scaleOverride: ScaleId | null = null;
   private arpNotes: number[] = [];
   private arpIdx = 0;
   /** 合成器（AudioWorklet）が使えないとき true */
@@ -228,6 +232,12 @@ export class Song {
 
   get playing() {
     return this.transport.running;
+  }
+
+  /** 旋律の音階を変える。次の小節で旋律を作り直す */
+  setScale(id: ScaleId | null) {
+    this.scaleOverride = id;
+    this.rebuild = true;
   }
 
   setGenre(id: string, rampBars = 4) {
@@ -428,11 +438,11 @@ export class Song {
     }
     const bpc = this.g.harmony.barsPerChord;
     const chords = Array.from({ length: 8 }, (_, b) => this.phrase[Math.floor(b / bpc) % this.phrase.length]!.triad);
-    const scale = SCALES[m.scale];
-    const minorish = m.scale === "minor" || m.scale === "minorPentatonic" || m.scale === "harmonicMinor" || m.scale === "dorian";
+    const scaleId = this.scaleOverride ?? m.scale;
+    const scale = SCALES[scaleId];
     const plan = MOTIF_PLANS[kind];
     const notes = buildPhrase(motif, {
-      keyPc: minorish ? this.key + 9 : this.key,
+      keyPc: this.key + SCALE_TONIC_OFFSET[scaleId],
       scale,
       center: m.center,
       bars: 8,

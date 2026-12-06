@@ -1,5 +1,5 @@
 /**
- * ③ クロマ時計 — Z12 の幾何。
+ * クロマ時計 — Z12 の幾何。
  * 和音 = 12 角形上の多角形。移調 = 回転、反転 = 鏡映（二面体群 D12）。
  * ×7 で半音階の円が五度圏に組み替わる。進行では各声部が円周上を滑る（声部連結）。
  */
@@ -35,7 +35,7 @@ import {
 } from "@harmonia/ui";
 
 const player = new ChordPlayer();
-const shell = createShell({ title: "③ クロマ時計", subtitle: "和音 = Z₁₂ 上の多角形、移調 = 回転、反転 = 鏡映", current: "chroma-clock" });
+const shell = createShell({ title: "クロマ時計", subtitle: "和音 = Z₁₂ 上の多角形、移調 = 回転、反転 = 鏡映", current: "chroma-clock" });
 
 // ------------------------------------------------------------------ toolbar
 const play = playButton((on) => player.toggle(on));

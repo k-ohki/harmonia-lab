@@ -1,5 +1,5 @@
 /**
- * ② リサージュ — 和音を位相空間の曲線として見る。
+ * リサージュ — 和音を位相空間の曲線として見る。
  *   p(τ) = (sin 2πf₁τ, sin 2πf₂τ, sin 2πf₃τ)
  * 周波数比が単純な整数比なら曲線は閉じる（周期 = 最低音の周期 × LCM(分母)）。
  * 平均律では閉じず、時間とともに形がゆっくり回る（位相のずれ = 唸り）。
@@ -29,7 +29,7 @@ import {
 import { LissajousGPU } from "./gpu.ts";
 
 const player = new ChordPlayer();
-const shell = createShell({ title: "② リサージュ", subtitle: "比が単純なら曲線は閉じる", current: "lissajous" });
+const shell = createShell({ title: "リサージュ", subtitle: "比が単純なら曲線は閉じる", current: "lissajous" });
 
 // ------------------------------------------------------------------ toolbar
 const play = playButton((on) => player.toggle(on));

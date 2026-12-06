@@ -53,3 +53,21 @@ describe("日本の 4 音階（テトラコルド）", () => {
     }
   });
 });
+
+describe("dj で使う音階（melody.ts）", () => {
+  it("日本の 4 音階は scale.ts のテトラコルドと一致", async () => {
+    const { SCALES } = await import("../src/index.ts");
+    expect(SCALES.ryukyu).toEqual(tetrachordScale("ryukyu"));
+    expect(SCALES.ritsu).toEqual(tetrachordScale("ritsu"));
+    expect(SCALES.minyo).toEqual(tetrachordScale("minyo"));
+    expect(SCALES.miyakobushi).toEqual(tetrachordScale("miyakobushi"));
+  });
+
+  it("主音の位置をずらすと、5 音音階は長音階の部分集合になる（和音と食い違わない）", async () => {
+    const { SCALES, SCALE_TONIC_OFFSET } = await import("../src/index.ts");
+    const major = new Set(SCALES.major);
+    for (const id of ["ryukyu", "ritsu", "minyo", "miyakobushi", "pentatonic", "minorPentatonic"] as const) {
+      for (const d of SCALES[id]) expect(major.has((d + SCALE_TONIC_OFFSET[id]) % 12)).toBe(true);
+    }
+  });
+});

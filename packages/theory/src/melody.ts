@@ -10,7 +10,18 @@ import { type Chord } from "./chord.ts";
 import { mod12 } from "./pitch.ts";
 import type { Rng } from "./groupProgression.ts";
 
-export type ScaleId = "major" | "minor" | "pentatonic" | "minorPentatonic" | "dorian" | "mixolydian" | "harmonicMinor";
+export type ScaleId =
+  | "major"
+  | "minor"
+  | "pentatonic"
+  | "minorPentatonic"
+  | "dorian"
+  | "mixolydian"
+  | "harmonicMinor"
+  | "ryukyu"
+  | "ritsu"
+  | "minyo"
+  | "miyakobushi";
 
 export const SCALES: Record<ScaleId, readonly number[]> = {
   major: [0, 2, 4, 5, 7, 9, 11],
@@ -20,6 +31,44 @@ export const SCALES: Record<ScaleId, readonly number[]> = {
   dorian: [0, 2, 3, 5, 7, 9, 10],
   mixolydian: [0, 2, 4, 5, 7, 9, 10],
   harmonicMinor: [0, 2, 3, 5, 7, 8, 11],
+  // 日本の 4 音階（四度の枠 ＋ 中間音、theory/scale.ts の tetrachordScale と同じ）
+  ryukyu: [0, 4, 5, 7, 11],
+  ritsu: [0, 2, 5, 7, 9],
+  minyo: [0, 3, 5, 7, 10],
+  miyakobushi: [0, 1, 5, 7, 8],
+};
+
+/**
+ * 長調の調（主音 keyPc）の中で、その音階の主音をどこに置くか（半音）。
+ * 和音（長調のダイアトニック）と旋律の音が食い違わないよう、長音階の音だけでできる位置を選ぶ。
+ * 例：都節音階 E F A B C は C 長調の 3 番目の音から（+4）、民謡音階 A C D E G は 6 番目から（+9）。
+ */
+export const SCALE_TONIC_OFFSET: Record<ScaleId, number> = {
+  major: 0,
+  minor: 9,
+  pentatonic: 0,
+  minorPentatonic: 9,
+  dorian: 9,
+  mixolydian: 0,
+  harmonicMinor: 9,
+  ryukyu: 0,
+  ritsu: 7,
+  minyo: 9,
+  miyakobushi: 4,
+};
+
+export const SCALE_LABELS: Record<ScaleId, string> = {
+  major: "長音階",
+  minor: "自然短音階",
+  pentatonic: "ヨナ抜き長音階（五声・宮調）",
+  minorPentatonic: "ヨナ抜き短音階",
+  dorian: "ドリア旋法",
+  mixolydian: "ミクソリディア旋法",
+  harmonicMinor: "和声的短音階",
+  ryukyu: "琉球音階",
+  ritsu: "律音階",
+  minyo: "民謡音階",
+  miyakobushi: "都節音階",
 };
 
 export type MotifTransform = "e" | "I" | "R" | "RI";

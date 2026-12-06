@@ -1,5 +1,5 @@
 /**
- * ④ トネッツ — 三和音は三角形、P/L/R は辺での裏返し、進行は経路。
+ * トネッツ — 三和音は三角形、P/L/R は辺での裏返し、進行は経路。
  * 格子 (x, y) ↦ 7x + 4y (mod 12)。核 ⟨(4,−1), (0,3)⟩ で割るとトーラスになる。
  */
 import {
@@ -39,7 +39,7 @@ import {
 } from "@harmonia/ui";
 
 const player = new ChordPlayer();
-const shell = createShell({ title: "④ トネッツ", subtitle: "三和音 = 三角形、P/L/R = 辺で裏返す、進行 = 経路", current: "tonnetz" });
+const shell = createShell({ title: "トネッツ", subtitle: "三和音 = 三角形、P/L/R = 辺で裏返す、進行 = 経路", current: "tonnetz" });
 
 // ------------------------------------------------------------------ toolbar
 const play = playButton((on) => player.toggle(on));

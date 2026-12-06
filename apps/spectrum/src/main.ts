@@ -1,5 +1,5 @@
 /**
- * ① 倍音スペクトル — 周波数空間で協和を見る。
+ * 倍音スペクトル — 周波数空間で協和を見る。
  * 各音の倍音列 f, 2f, 3f… を対数周波数軸に並べる。
  * 倍音が一致する所は光り（協和）、臨界帯域内で近接する所は唸りの速さで明滅する（不協和）。
  * 下段は Plomp–Levelt / Sethares の不協和度曲線。単純な整数比の位置に谷がある。
@@ -42,7 +42,7 @@ const F_MIN = 90;
 const F_MAX = 5200;
 
 const player = new ChordPlayer();
-const shell = createShell({ title: "① 倍音スペクトル", subtitle: "協和 = 倍音の一致、不協和 = 倍音の衝突（唸り）", current: "spectrum" });
+const shell = createShell({ title: "倍音スペクトル", subtitle: "協和 = 倍音の一致、不協和 = 倍音の衝突（唸り）", current: "spectrum" });
 
 type Mode = "chord" | "progression" | "sweep";
 let mode: Mode = "chord";
