@@ -16,6 +16,9 @@ import {
   simplestRatio,
   stackFifths,
   stackedScaleCents,
+  ratioCents,
+  REFERENCE_RATIOS,
+  TEMPERAMENTS,
   TETRACHORD_INNER,
   WORLD_SCALES,
   type HarmonicFunction,
@@ -40,7 +43,7 @@ interface Item {
   beats?: number;
   func?: HarmonicFunction | null;
 }
-type Draw = "waves" | "ratios" | "tension" | "fifths" | "scale";
+type Draw = "waves" | "ratios" | "tension" | "fifths" | "scale" | "temperament";
 interface Variant {
   label: string;
   seq: () => Item[];
@@ -119,6 +122,26 @@ function chordVariant(label: string, ratios: number[], base: number, name: strin
   return { label, seq: () => [{ freqs: ratios.map((r) => (base * r) / ratios[0]!), label: `${name}  ${ratios.join(":")}`, beats: 3 }] };
 }
 
+/** 音律の音を下から鳴らし、最後に主音と「5:4 に最も近い音」を同時に */
+function temperamentVariant(i: number): Variant {
+  const t = TEMPERAMENTS[i]!;
+  return {
+    label: t.name,
+    n: i,
+    draw: "temperament",
+    secondsPerBeat: t.cents.length > 7 ? 0.32 : 0.45,
+    seq: () => {
+      const up = [...t.cents, 1200].map((c) => ({ freqs: [centsUp(C4, c)], label: `${t.name}：${Math.round(c)}¢` }));
+      const third = t.cents.reduce((b, c) => (Math.abs(c - 386.3) < Math.abs(b - 386.3) ? c : b), t.cents[0]!);
+      const tail =
+        Math.abs(third - 386.3) < 60
+          ? [{ freqs: [C4, centsUp(C4, third)], label: `主音と ${Math.round(third)}¢（純正 5:4 は 386¢）`, beats: 4 }]
+          : [{ freqs: [C4, centsUp(C4, t.cents[Math.min(2, t.cents.length - 1)]!)], label: `主音と 3 番目の音（${Math.round(t.cents[Math.min(2, t.cents.length - 1)]!)}¢）`, beats: 4 }];
+      return [...up, ...tail];
+    },
+  };
+}
+
 const CONTENT: Record<string, Content> = {
   prologue: {
     lead:
@@ -189,9 +212,10 @@ const CONTENT: Record<string, Content> = {
       "5 音・7 音・12 音で区切りが良いのは、そこで隙間の大きさが 2 種類にそろうから。円は閉じない —— どこかで妥協が要る。",
   },
   c4: {
-    lead: `12 回積んでも ${PYTHAGOREAN_COMMA_CENTS.toFixed(1)} セントのずれが残る。このずれをどこに押し付けるかが <b>音律</b>。現代のピアノの 12 平均律と、純正な比を比べて聴く。`,
-    touchLabel: "比べる音程",
-    mapCaption: "白 = 12 平均律 2^(k/12)、金 = 純正の比。下の数字 = 純正からのずれ（セント、10¢ を超えると赤）。縦線は鳴っている 2 音目。",
+    lead: `12 回積んでも ${PYTHAGOREAN_COMMA_CENTS.toFixed(1)} セントのずれが残る。このずれをどこに押し付けるか、あるいは 12 に切ること自体をやめるか —— その答えが <b>音律</b>。世界の音律を同じ円の上に並べて聴く。`,
+    touchLabel: "音律",
+    mapCaption:
+      "円 = 1 オクターブ（1200 セント）。色の点 = その音律の音、外側の金の点 = 単純な比（5:4、3:2、7:4 …）。12 平均律も、ほかと同じ書式の 1 つとして描く。",
     draw: "ratios",
     secondsPerBeat: 2.2,
     variants: [
@@ -204,21 +228,15 @@ const CONTENT: Record<string, Content> = {
           { freqs: [C4, tet(64)], label: "平均律 2^(4/12)" },
         ],
       },
-      {
-        label: "完全五度：純正 3:2 と平均律",
-        seq: () => [
-          { freqs: [C4, C4 * 1.5], label: "純正 3:2" },
-          { freqs: [C4, tet(67)], label: "平均律 2^(7/12)" },
-          { freqs: [C4, C4 * 1.5], label: "純正 3:2" },
-          { freqs: [C4, tet(67)], label: "平均律 2^(7/12)" },
-        ],
-      },
+      ...TEMPERAMENTS.map((_, i) => temperamentVariant(i)),
     ],
     answer:
-      "<b>12 平均律</b> はずれを 12 の五度に均等に配る。五度は 2 セント狭いだけでほぼ聞き分けられないが、その代わり長三度が 14 セント広くなり、わずかにうねる。どの調にも同じように転調できることと引き換えの近似。<br>" +
-      "12 平均律の正確な計算は、明の <b>朱載堉</b>（『律学新説』1584 年）と、ほぼ同じ頃のヨーロッパで別々に行われた。<br>" +
-      "12 に切らない答えもある。インドネシアのガムランのスレンドロ（ほぼ 5 等分）、アラブ音楽の半音と全音のあいだの中立音程、インド音楽のドローンを基準にした純正な音程。これらの聴き比べは今後この章に加える。<br>" +
-      "和音ごとに純正にすると何が起きるかは、深掘り「純正の和声」で。",
+      "答えは大きく 4 つに分かれる。<br>" +
+      "① <b>五度を積んで、ずれを 1 か所に寄せる</b>：三分損益法の十二律、ピタゴラス音律。最後の五度だけが濁る（ウルフ）。<br>" +
+      "② <b>ずれを均等に配る</b>：12 平均律。五度は 2¢ 狭いだけだが、長三度が 14¢ 広くうねる。正確な計算は明の <b>朱載堉</b>（『律学新説』1584 年）と、ほぼ同じ頃のヨーロッパで別々に行われた。中全音律は逆に、長三度 5:4 を守るために五度を狭める。<br>" +
+      "③ <b>5 の比を入れる</b>：純正律。I・IV・V は 4:5:6 で澄むが、D–A の五度が 40:27 で濁る（深掘り「純正の和声」）。インドの音楽はドローンに対して各音を純正な比で取る。<br>" +
+      "④ <b>12 に切らない</b>：ガムランのスレンドロは 5 つのほぼ等しい間隔。アラブ音楽のマカームは半音と全音のあいだの中立音程を使う。どちらも 12 平均律の鍵盤では弾けない。<br>" +
+      "どれが正しいかではなく、何を澄ませ、何を諦めるかの選択。※スレンドロ・マカーム・ラーガの数値は理想化した一例で、実際の音高は楽団・地域・奏者で異なる。",
   },
   c5: {
     lead:
@@ -323,7 +341,7 @@ const view = createCanvas(lesson.map, NARROW ? { aspect: 1.2, maxHeight: 560 } :
 function split(H: number, W: number) {
   if (W < 560) {
     const r = Math.min(H * 0.22, W * 0.32);
-    const cy = 48 + r + 16;
+    const cy = 56 + r + 24;
     const y = cy + r + 90;
     return { cx: W / 2, cy, r, x0: 16, x1: W - 16, y, top: y - 40 };
   }
@@ -392,6 +410,7 @@ loop(() => {
   else if (d === "ratios") drawRatios(freqs);
   else if (d === "tension") drawTension(items, active);
   else if (d === "fifths") drawFifths(variant().n ?? 4, live ? freqs : []);
+  else if (d === "temperament") drawTemperament(variant().n ?? 0, live ? freqs : []);
   else drawScale(variant().n ?? 0, live ? freqs : []);
   ctx.fillStyle = "rgba(232,235,242,0.95)";
   ctx.font = "700 16px system-ui, sans-serif";
@@ -719,4 +738,119 @@ function drawScale(i: number, live: number[]) {
     ctx.fillText("数字 = 隣の音までの半音数（赤 = 半音、青 = 3 半音以上）", x0, y + 40);
   }
   ctx.textAlign = "left";
+}
+
+const REGION_HUE: Record<string, number> = { 共通: 300, 西洋: 240, 中国: 25, インドネシア: 150, アラブ: 195, インド: 340 };
+
+/** 4 章：音律の円。音律の音（色）と単純な比（金）を同じ円に */
+function drawTemperament(i: number, live: number[]) {
+  const { ctx, width: W, height: H } = view;
+  const t = TEMPERAMENTS[i]!;
+  const L = split(H, W);
+  const { cx, cy, r } = L;
+  const at = circleGeom(cx, cy, r);
+  ctx.strokeStyle = "rgba(255,255,255,0.18)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  // 単純な比（外側の金の点）
+  ctx.font = "10px monospace";
+  ctx.textAlign = "center";
+  for (const [p, q] of REFERENCE_RATIOS) {
+    const c = ratioCents(p, q);
+    const [x, y] = at(c, r + 12);
+    ctx.fillStyle = "rgba(245,196,107,0.9)";
+    ctx.beginPath();
+    ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    const [tx, ty] = at(c, r + 28);
+    ctx.fillStyle = "rgba(245,196,107,0.75)";
+    ctx.fillText(`${p}:${q}`, tx, ty + 3);
+  }
+  // 音律の音
+  const hue = REGION_HUE[t.region] ?? 200;
+  const liveC = live.map((f) => ((1200 * Math.log2(f / C4)) % 1200 + 1200) % 1200);
+  ctx.strokeStyle = `oklch(0.78 0.12 ${hue} / 0.6)`;
+  ctx.fillStyle = `oklch(0.78 0.12 ${hue} / 0.1)`;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  t.cents.forEach((c, k) => {
+    const [x, y] = at(c);
+    if (k) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  t.cents.forEach((c) => {
+    const [x, y] = at(c);
+    const on = liveC.some((l) => Math.abs(l - c) < 1.5 || Math.abs(l - c) > 1198.5);
+    ctx.fillStyle = `oklch(0.8 0.15 ${hue} / 1)`;
+    ctx.beginPath();
+    ctx.arc(x, y, on ? 9 : 5, 0, Math.PI * 2);
+    ctx.fill();
+    const [tx, ty] = at(c, r - 18);
+    ctx.fillStyle = "rgba(232,235,242,0.85)";
+    ctx.font = "10px monospace";
+    ctx.fillText(String(Math.round(c)), tx, ty + 3);
+  });
+  ctx.lineWidth = 1;
+  // 右（狭い画面では下）：説明と間隔の帯
+  const { x0, x1, y } = L;
+  ctx.textAlign = "left";
+  ctx.fillStyle = `oklch(0.8 0.15 ${hue} / 1)`;
+  ctx.font = "600 13px system-ui, sans-serif";
+  ctx.fillText(`${t.region}${t.idealized ? "（理想化・一例）" : ""}`, x0, L.top);
+  if (W >= 560) {
+    ctx.fillStyle = "rgba(139,147,167,0.95)";
+    ctx.font = "12px system-ui, sans-serif";
+    wrapText(t.note, x0, L.top + 20, x1 - x0, 17, 3);
+  }
+  const X = (c: number) => x0 + (c / 1200) * (x1 - x0);
+  const all = [...t.cents, 1200];
+  for (let k = 0; k + 1 < all.length; k++) {
+    const step = all[k + 1]! - all[k]!;
+    const a = X(all[k]!);
+    const b = X(all[k + 1]!);
+    ctx.fillStyle = step < 80 ? "rgba(255,122,133,0.75)" : step < 130 ? "rgba(245,196,107,0.75)" : step < 230 ? "rgba(127,180,255,0.7)" : "rgba(123,224,176,0.7)";
+    ctx.fillRect(a + 1, y - 12, b - a - 2, 24);
+    if (b - a > 24) {
+      ctx.fillStyle = "rgba(11,13,18,0.9)";
+      ctx.font = "10px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(String(Math.round(step)), (a + b) / 2, y + 4);
+    }
+  }
+  // 純正 5:4 と 3:2 に最も近い音のずれ
+  ctx.textAlign = "left";
+  ctx.font = "12px system-ui, sans-serif";
+  const near = (target: number) => t.cents.reduce((b, c) => (Math.abs(c - target) < Math.abs(b - target) ? c : b), t.cents[0]!);
+  const lines: string[] = [];
+  for (const [p, q] of [[3, 2], [5, 4]] as const) {
+    const c = near(ratioCents(p, q));
+    const d = c - ratioCents(p, q);
+    const dd = Math.abs(d) < 0.05 ? "±0" : `${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(1)}`;
+    lines.push(Math.abs(d) < 25 ? `${p}:${q} に最も近い音 ${Math.round(c)}¢（${dd}¢）` : `${p}:${q} に近い音は無い（最も近い ${Math.round(c)}¢、${dd}¢）`);
+  }
+  lines.forEach((ln, k) => {
+    ctx.fillStyle = "rgba(232,235,242,0.9)";
+    ctx.fillText(ln, x0, y + (W < 560 ? 30 : 34) + k * (W < 560 ? 16 : 18));
+  });
+  ctx.fillStyle = "rgba(139,147,167,0.9)";
+  ctx.font = "11px monospace";
+  ctx.fillText(`${t.cents.length} 音。帯の数字 = 隣の音までのセント`, 12, H - 8);
+}
+
+function wrapText(text: string, x: number, y: number, maxW: number, lineH: number, maxLines: number) {
+  const { ctx } = view;
+  let line = "";
+  let n = 0;
+  for (const ch of text) {
+    if (ctx.measureText(line + ch).width > maxW && line) {
+      ctx.fillText(line, x, y + n * lineH);
+      line = ch;
+      if (++n >= maxLines) return;
+    } else line += ch;
+  }
+  if (line) ctx.fillText(line, x, y + n * lineH);
 }

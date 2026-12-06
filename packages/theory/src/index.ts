@@ -13,3 +13,4 @@ export * from "./euclid.ts";
 export * from "./groupProgression.ts";
 export * from "./melody.ts";
 export * from "./scale.ts";
+export * from "./temperament.ts";
