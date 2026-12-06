@@ -11,6 +11,7 @@ import {
   midiToFreq,
   mod12,
   parseRoman,
+  primeExponents,
   PYTHAGOREAN_COMMA_CENTS,
   scaleSteps,
   simplestRatio,
@@ -43,7 +44,7 @@ interface Item {
   beats?: number;
   func?: HarmonicFunction | null;
 }
-type Draw = "waves" | "ratios" | "tension" | "fifths" | "scale" | "temperament";
+type Draw = "waves" | "ratios" | "tension" | "fifths" | "scale" | "temperament" | "lattice";
 interface Variant {
   label: string;
   seq: () => Item[];
@@ -53,6 +54,8 @@ interface Variant {
   window?: number;
   /** fifths：何回積むか / scale：WORLD_SCALES の添字 */
   n?: number;
+  /** lattice：和音の整数比（最低音から） */
+  ratios?: number[];
 }
 interface Content {
   lead: string;
@@ -119,7 +122,7 @@ function scaleVariant(i: number): Variant {
 }
 
 function chordVariant(label: string, ratios: number[], base: number, name: string): Variant {
-  return { label, seq: () => [{ freqs: ratios.map((r) => (base * r) / ratios[0]!), label: `${name}  ${ratios.join(":")}`, beats: 3 }] };
+  return { label, ratios, draw: "lattice", window: 0.045, seq: () => [{ freqs: ratios.map((r) => (base * r) / ratios[0]!), label: `${name}  ${ratios.join(":")}`, beats: 3 }] };
 }
 
 /** 音律の音を下から鳴らし、最後に主音と「5:4 に最も近い音」を同時に */
@@ -254,7 +257,8 @@ const CONTENT: Record<string, Content> = {
   c6: {
     lead: "選んだ音を <b>同時に</b> 鳴らす。世界の答えは三和音だけではない。それぞれ、どんな響きか予想してから ▶。",
     touchLabel: "重ね方",
-    mapCaption: "下段（白）が重ねた波形。くり返しの周期が短いほど、溶け合って 1 つの響きに聞こえやすい。",
+    mapCaption:
+      "左：比の格子。右へ ×3/2（五度）、右上へ ×5/4（長三度）、点線の奥へ ×7/4（自然七度）。和音は格子の上の形になる。右：重ねた波形と、くり返しの周期（金の縦線）。",
     draw: "waves",
     window: 0.04,
     secondsPerBeat: 1,
@@ -267,6 +271,7 @@ const CONTENT: Record<string, Content> = {
       {
         label: "ドローン＋旋律",
         window: 0.02,
+        draw: "waves",
         seq: () =>
           [0, 2, 4, 7, 9, 7, 4, 2, 0].map((s, i) => ({
             freqs: [tet(48), tet(55), tet(72 + s)],
@@ -279,6 +284,7 @@ const CONTENT: Record<string, Content> = {
       "<b>2:3</b> はもっとも単純で、空虚なほど澄む。中世ヨーロッパの最初期の多声音楽（オルガヌム）は旋律を 5 度や 4 度で平行に重ねた。<br>" +
       "<b>4:5:6</b> は 3 つの音に共通の「仮想の基音」f/4 があり、短い周期で溶け合う。三和音は「5 の比を使う」と決めた文化の選択で、10:12:15 の短三和音は周期が長い分だけ陰る。<br>" +
       "<b>4:5:6:7</b> の 7 は 12 平均律に無い音（約 31 セント低い）。<b>9:12:16</b> は 4:3 を 2 回重ねた響きで、明暗がはっきりしない。<br>" +
+      "<b>格子で見ると</b>：2:3 は右へ 1 歩の線分、4:5:6 は上向きの三角形、10:12:15 はその鏡像の下向きの三角形（長と短は格子の上で裏返し）、9:12:16 は左へ一直線、4:5:6:7 は 3 と 5 の平面を抜けて奥（7 の方向）へ伸びる。<br>" +
       "<b>ドローン</b> は和音を動かさず、1 つの響きの上で旋律が緊張と解放を作る。中国・日本・アラブ・インドの伝統音楽の多くは、和音の連なりより、旋律の重なり（支声）やドローンを重視する。",
   },
   c7: {
@@ -407,6 +413,11 @@ loop(() => {
   const active = live ? (st.event?.meta?.idx ?? -1) : -1;
   const d = drawOf();
   if (d === "waves") drawWaves(freqs, variant().window ?? content().window ?? 0.02, live ? st.level : 0.35);
+  else if (d === "lattice") {
+    const narrow = W < 560;
+    drawLattice(variant().ratios ?? [1], narrow ? { x: 0, y: 30, w: W, h: H * 0.52 } : { x: 0, y: 30, w: W * 0.48, h: H - 40 });
+    drawWaves(freqs, variant().window ?? content().window ?? 0.02, live ? st.level : 0.35, narrow ? { x: 0, y: H * 0.52, w: W, h: H * 0.48 } : { x: W * 0.5, y: 0, w: W * 0.5, h: H });
+  }
   else if (d === "ratios") drawRatios(freqs);
   else if (d === "tension") drawTension(items, active);
   else if (d === "fifths") drawFifths(variant().n ?? 4, live ? freqs : []);
@@ -418,8 +429,20 @@ loop(() => {
   ctx.fillText(label, 12, 24);
 });
 
-function drawWaves(freqs: number[], win: number, level: number) {
-  const { ctx, width: W, height: H } = view;
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function drawWaves(freqs: number[], win: number, level: number, rect?: Rect) {
+  const { ctx } = view;
+  const R = rect ?? { x: 0, y: 0, w: view.width, h: view.height };
+  const W = R.w;
+  const H = R.h;
+  ctx.save();
+  ctx.translate(R.x, R.y);
   const n = Math.max(1, freqs.length);
   const laneH = (H - 50) / (n + 1.6);
   const top = 40;
@@ -481,6 +504,7 @@ function drawWaves(freqs: number[], win: number, level: number) {
     ctx.fillStyle = "rgba(139,147,167,0.9)";
     ctx.fillText(`表示幅 ${(win * 1000).toFixed(0)} ms。周期 = 1/f = ${((1 / freqs[0]) * 1000).toFixed(2)} ms`, 12, H - 8);
   }
+  ctx.restore();
 }
 
 function drawRatios(freqs: number[]) {
@@ -853,4 +877,111 @@ function wrapText(text: string, x: number, y: number, maxW: number, lineH: numbe
     } else line += ch;
   }
   if (line) ctx.fillText(line, x, y + n * lineH);
+}
+
+/** 6 章：比の格子（3 = 右、5 = 右上、7 = 奥）。和音の各音を最低音からの比で置く */
+function drawLattice(ratios: number[], R: Rect) {
+  const { ctx } = view;
+  const base = ratios[0]!;
+  const pts = ratios.map((r) => {
+    const g = gcd(r, base);
+    return primeExponents(r / g, base / g)!;
+  });
+  const s = Math.min(R.w / 6.2, R.h / 3.6);
+  // 和音の重心が枠の中央に来るように置く
+  const mx = pts.reduce((t, e) => t + e.three + e.five * 0.5 + e.seven * 0.42, 0) / pts.length;
+  const my = pts.reduce((t, e) => t - e.five * 0.87 + e.seven * 0.5, 0) / pts.length;
+  const cx = R.x + R.w / 2 - mx * s;
+  const cy = R.y + R.h * 0.5 - my * s;
+  const inside = (x: number, y: number) => x > R.x + 14 && x < R.x + R.w - 14 && y > R.y + 18 && y < R.y + R.h - 26;
+  const pos = (a: number, b: number, c: number): [number, number] => [cx + (a + b * 0.5) * s + c * s * 0.42, cy - b * s * 0.87 + c * s * 0.5];
+  const name = (a: number, b: number) => {
+    let p = 1;
+    let q = 1;
+    if (a >= 0) p *= 3 ** a;
+    else q *= 3 ** -a;
+    if (b >= 0) p *= 5 ** b;
+    else q *= 5 ** -b;
+    while (p / q >= 2) q *= 2;
+    while (p / q < 1) p *= 2;
+    const g = gcd(p, q);
+    return `${p / g}/${q / g}`;
+  };
+  // 格子
+  ctx.font = "10px monospace";
+  ctx.textAlign = "center";
+  for (let b = -3; b <= 3; b++)
+    for (let a = -6; a <= 6; a++) {
+      const [x, y] = pos(a, b, 0);
+      if (!inside(x, y)) continue;
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      for (const [da, db] of [[1, 0], [0, 1], [-1, 1]] as const) {
+        const [x2, y2] = pos(a + da, b + db, 0);
+        if (!inside(x2, y2)) continue;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(255,255,255,0.18)";
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(139,147,167,0.6)";
+      ctx.fillText(name(a, b), x, y + 15);
+    }
+  // 軸の説明
+  ctx.textAlign = "left";
+  ctx.fillStyle = "rgba(139,147,167,0.9)";
+  ctx.fillText("→ ×3/2　↗ ×5/4", R.x + R.w - 120, R.y + 12);
+  // 和音の形
+  const P = pts.map((e) => pos(e.three, e.five, e.seven));
+  const adj = (i: number, j: number) => {
+    const da = pts[j]!.three - pts[i]!.three;
+    const db = pts[j]!.five - pts[i]!.five;
+    const dc = pts[j]!.seven - pts[i]!.seven;
+    const d = Math.abs(da) + Math.abs(db) + Math.abs(dc);
+    return d === 1 || (dc === 0 && ((da === 1 && db === -1) || (da === -1 && db === 1)));
+  };
+  const n = pts.length;
+  if (n >= 3 && adj(0, 1) && adj(1, 2) && adj(0, 2)) {
+    ctx.fillStyle = "rgba(245,196,107,0.18)";
+    ctx.beginPath();
+    ctx.moveTo(P[0]![0], P[0]![1]);
+    ctx.lineTo(P[1]![0], P[1]![1]);
+    ctx.lineTo(P[2]![0], P[2]![1]);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.strokeStyle = "rgba(245,196,107,0.9)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++) {
+      if (!adj(i, j)) continue;
+      if (pts[i]!.seven !== pts[j]!.seven) ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(P[i]![0], P[i]![1]);
+      ctx.lineTo(P[j]![0], P[j]![1]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  ctx.lineWidth = 1;
+  pts.forEach((e, i) => {
+    const [x, y] = P[i]!;
+    const f = C4 * (ratios[i]! / base);
+    ctx.fillStyle = pcColorContinuous(freqToPc(f), 1);
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(232,235,242,0.95)";
+    ctx.font = "600 11px monospace";
+    ctx.textAlign = "center";
+    const g = gcd(ratios[i]!, base);
+    ctx.fillText(e.seven ? "7/4" : `${ratios[i]! / g}/${base / g}`, x, y - 13);
+  });
+  ctx.textAlign = "left";
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillStyle = "rgba(232,235,242,0.9)";
+  const kind = n === 2 ? "線分（1 歩）" : n === 3 && adj(0, 1) && adj(1, 2) && adj(0, 2) ? (pts[1]!.five > 0 ? "上向きの三角形" : "下向きの三角形") : pts.some((e) => e.seven) ? "三角形 ＋ 奥の 7" : "一直線（同じ向きに 2 歩）";
+  ctx.fillText(`形：${kind}`, R.x + 12, R.y + R.h - 6);
 }
