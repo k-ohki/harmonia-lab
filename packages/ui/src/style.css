@@ -98,3 +98,44 @@ a:hover { text-decoration: underline; }
 .hl-kbd .lbl { position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; font-size: 10px; color: #555; pointer-events: none; }
 
 .hl-footer { color: var(--muted); font-size: 12px; margin-top: auto; padding-top: 12px; }
+
+/* lesson（章ページ） */
+.hl-lesson { display: flex; flex-direction: column; gap: 12px; }
+.hl-lesson-kicker { color: var(--muted); font-size: 12px; letter-spacing: 0.04em; }
+.hl-lesson-title { font-size: 22px; margin: 2px 0 0; color: var(--text); }
+.hl-lesson-math { font-size: 14px; margin-top: 2px; }
+.hl-lesson-label { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; margin-bottom: 6px; }
+.hl-lesson-question { border-left: 3px solid var(--accent); }
+.hl-lesson-q { font-size: 18px; font-weight: 650; color: var(--text); line-height: 1.5; }
+.hl-lesson-lead { font-size: 14px; line-height: 1.8; margin-top: 6px; }
+.hl-lesson-caption { margin-top: -6px; line-height: 1.7; }
+.hl-lesson-answer { font-size: 14px; line-height: 1.8; margin-top: 8px; }
+.hl-lesson-details summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; }
+.hl-lesson-pager { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.hl-lesson-pager .hl-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+.hl-lesson-next { margin-left: auto; align-items: flex-end !important; text-align: right !important; border-color: var(--accent); }
+.hl-lesson-next-q { color: var(--muted); font-size: 12px; }
+.hl-step small { color: var(--muted); margin-left: 4px; }
+
+/* home の目次 */
+.hl-toc { display: flex; flex-direction: column; gap: 10px; }
+.hl-toc-head { font-size: 18px; margin: 8px 0 0; color: var(--text); }
+.hl-toc p { margin: 0; line-height: 1.7; }
+.hl-toc-layer { display: grid; grid-template-columns: 120px 1fr; gap: 10px; align-items: stretch; border-radius: var(--radius); padding: 8px; background: rgba(255,255,255,0.02); }
+.hl-toc-layer.material { background: rgba(245,196,107,0.06); }
+.hl-toc-layer-name { font-weight: 700; font-size: 16px; display: flex; flex-direction: column; gap: 4px; justify-content: center; }
+.hl-toc-layer-name small { font-weight: 400; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.hl-toc-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.hl-toc-card { display: block; color: inherit; text-decoration: none; }
+.hl-toc-card:hover { border-color: var(--accent); }
+.hl-toc-card.soon { opacity: 0.55; }
+.hl-toc-no { color: var(--muted); font-size: 12px; }
+.hl-toc-title { font-size: 16px; font-weight: 650; margin: 2px 0 4px; }
+.hl-toc-title small { font-size: 11px; color: var(--muted); margin-left: 6px; font-weight: 400; }
+.hl-toc-q { font-size: 13px; line-height: 1.6; }
+.hl-toc-math { font-size: 11px; margin-top: 6px; }
+.hl-toc-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.hl-toc-tool { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; color: inherit; text-decoration: none; background: var(--panel); border-radius: 9px; }
+.hl-toc-tool:hover { background: #1c2030; }
+.hl-toc-used { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+@media (max-width: 600px) { .hl-toc-layer { grid-template-columns: 1fr; } }

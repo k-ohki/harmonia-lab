@@ -1,230 +1,402 @@
 /**
- * 学ぶ — 6 ステップのガイド付きツアー。
- * 各ステップは「▶ で鳴らす音」と「時間領域の波形（または数直線）」と「短い説明」からなる。
- * 詳しく見るための各アプリへのリンクを置く。
+ * 学ぶ — 章ごとのガイド。物理 → 素材 → 文法 の 3 層を下から積む（章立ては packages/ui の CHAPTERS）。
+ * 各章は共通テンプレート：問い → 地図（▶ で鳴らす音と同期する可視化） → 触る（選択肢 1 つ） → 答え合わせ → 深掘り。
  */
 import {
   cents,
   chordDissonance,
+  degreeToMidi,
+  FIFTH_CENTS,
   freqToPc,
   midiToFreq,
+  mod12,
   parseRoman,
+  PYTHAGOREAN_COMMA_CENTS,
+  scaleSteps,
   simplestRatio,
+  stackFifths,
+  stackedScaleCents,
+  TETRACHORD_INNER,
+  WORLD_SCALES,
+  type HarmonicFunction,
 } from "@harmonia/theory";
 import { AudioEngine, leadVoices, Sequencer, soundControls } from "@harmonia/audio";
-import { createCanvas, createShell, FUNC_COLORS, h, loop, pcColor, pcColorContinuous, playButton } from "@harmonia/ui";
+import {
+  CHAPTERS,
+  createCanvas,
+  createShell,
+  FUNC_COLORS,
+  h,
+  lessonLayout,
+  loop,
+  pcColor,
+  pcColorContinuous,
+  playButton,
+} from "@harmonia/ui";
 
-const engine = new AudioEngine<{ label: string; idx: number }>();
-const seq = new Sequencer(engine);
-const shell = createShell({ title: "学ぶ", subtitle: "6 ステップで、音楽理論を数学として見る", current: "learn" });
-
-type Draw = "waves" | "ratios" | "tension";
-interface Step {
-  title: string;
-  math: string;
-  html: string;
-  draw: Draw;
-  /** 鳴らす列（各要素 = 同時に鳴る周波数） */
-  seq: () => { freqs: number[]; label: string; beats?: number }[];
-  secondsPerBeat: number;
-  /** 波形表示の時間幅（秒） */
+interface Item {
+  freqs: number[];
+  label: string;
+  beats?: number;
+  func?: HarmonicFunction | null;
+}
+type Draw = "waves" | "ratios" | "tension" | "fifths" | "scale";
+interface Variant {
+  label: string;
+  seq: () => Item[];
+  secondsPerBeat?: number;
+  draw?: Draw;
+  /** 波形の表示幅（秒） */
   window?: number;
-  links: [string, string][];
+  /** fifths：何回積むか / scale：WORLD_SCALES の添字 */
+  n?: number;
+}
+interface Content {
+  lead: string;
+  touchLabel: string;
+  answer: string;
+  mapCaption: string;
+  draw: Draw;
+  window?: number;
+  secondsPerBeat: number;
+  variants: Variant[];
 }
 
 const C4 = midiToFreq(60);
 const tet = (m: number) => midiToFreq(m);
+const centsUp = (base: number, c: number) => base * 2 ** (c / 1200);
 
-const STEPS: Step[] = [
-  {
-    title: "0. プロローグ：鍛冶屋のハンマー",
-    math: "12 : 9 : 8 : 6",
-    html:
-      "伝説によれば、ピタゴラスは鍛冶屋の前を通りかかり、4 本のハンマーが鉄を打つ音のうち、ある組み合わせは美しく響き、ある組み合わせは濁ることに気づいた。" +
-      "重さを量ると <b>12・9・8・6</b>。12 と 6 は <b>2:1（オクターブ）</b>、12 と 8 は <b>3:2（完全五度）</b>、12 と 9 は <b>4:3（完全四度）</b>。そして 9 と 8 の <b>9:8（全音）</b> だけが濁った——。" +
-      "2 世紀のニコマコスが書き残したこの話が、「協和は単純な整数比」という考えの出発点とされる。<br><br>" +
-      "ただし、この話は <b>物理的には誤り</b>。ハンマーの音の高さは重さに比例しない（比例するのは弦の長さ）。" +
-      "16 世紀末、ガリレオの父ヴィンチェンツォ・ガリレイは、弦に吊るす重りで同じ音程を作るには比を <b>2 乗</b>（完全五度なら 9:4）しなければならないことを示した。弦の振動数は張力の平方根に比例するからだ。<br>" +
-      "伝説は間違っていても、<b>「響きの良さは数の比で書ける」</b> という直感は正しかった。▶ で、伝説どおりの比で 4 つの組を鳴らす（重さに反比例する高さで）。",
+function romanSeq(tokens: string): Item[] {
+  let prev: number[] | null = null;
+  return tokens.split(" ").map((r) => {
+    const c = parseRoman(r, 0);
+    const midis = leadVoices(prev, c);
+    prev = midis;
+    return { freqs: midis.map(tet), label: `${r} = ${c.name}`, func: c.func };
+  });
+}
+
+function intervalVariant(p: number, q: number, name: string): Variant {
+  return { label: `${p}:${q} ${name}`, seq: () => [{ freqs: [C4, (C4 * p) / q], label: `${p}:${q}（${name}）`, beats: 2 }] };
+}
+
+/** 五度を n 回積んだ音を下から鳴らし、最後にオクターブ上の主音 */
+function fifthsVariant(n: number, label: string): Variant {
+  return {
+    label,
+    n,
+    seq: () => {
+      if (n === 12) {
+        const comma = centsUp(C4, PYTHAGOREAN_COMMA_CENTS);
+        return [
+          { freqs: [C4], label: "出発点 C" },
+          { freqs: [comma], label: `12 回目（+${PYTHAGOREAN_COMMA_CENTS.toFixed(2)}¢）` },
+          { freqs: [C4, comma], label: "2 つを同時に：うなりが出る", beats: 4 },
+        ];
+      }
+      const cs = stackedScaleCents(n);
+      return [...cs.map((c) => ({ freqs: [centsUp(C4, c)], label: `${Math.round(c)}¢` })), { freqs: [C4 * 2], label: "1200¢（オクターブ）" }];
+    },
+  };
+}
+
+const MOTIF = [0, 1, 2, 4, 3, 2, 1, 0];
+function scaleVariant(i: number): Variant {
+  const s = WORLD_SCALES[i]!;
+  return {
+    label: s.name,
+    n: i,
+    seq: () => {
+      const n = s.degrees.length;
+      const up = [...Array(n + 1).keys()].map((d) => ({ freqs: [tet(degreeToMidi(d, 0, s.degrees, 60))], label: `${s.name}：音階`, beats: 0.5 }));
+      const mel = MOTIF.map((d, k) => ({ freqs: [tet(degreeToMidi(d, 0, s.degrees, 60))], label: `${s.name}：同じ度数の旋律`, beats: k === MOTIF.length - 1 ? 2 : 0.75 }));
+      return [...up, ...mel];
+    },
+  };
+}
+
+function chordVariant(label: string, ratios: number[], base: number, name: string): Variant {
+  return { label, seq: () => [{ freqs: ratios.map((r) => (base * r) / ratios[0]!), label: `${name}  ${ratios.join(":")}`, beats: 3 }] };
+}
+
+const CONTENT: Record<string, Content> = {
+  prologue: {
+    lead:
+      "伝説によれば、ピタゴラスは鍛冶屋の前を通りかかり、4 本のハンマーの音のうち、ある組は美しく響き、ある組は濁ることに気づいた。重さは <b>12・9・8・6</b>。どの組が澄み、どの組が濁るか、予想してから ▶ で聴いてほしい。",
+    touchLabel: "ハンマーの組",
+    mapCaption: "上段：各ハンマーの波形（色は音名）。下段（白）：重ねた波形。金の縦線は「波形がくり返す周期」。",
     draw: "waves",
-    seq: () =>
-      ([[12, 6, "オクターブ 2:1"], [12, 8, "完全五度 3:2"], [12, 9, "完全四度 4:3"], [9, 8, "全音 9:8（濁る）"]] as const).map(([a, b, name]) => ({
-        freqs: [(C4 * 12) / a, (C4 * 12) / b],
-        label: `ハンマー ${a} と ${b} → ${name}`,
-      })),
+    window: 0.03,
     secondsPerBeat: 2,
-    window: 0.03,
-    links: [["spectrum", "① 倍音スペクトルで比と協和を見る"]],
+    variants: [
+      { label: "4 組を順に", seq: () => ([[12, 6], [12, 8], [12, 9], [9, 8]] as const).map(([a, b]) => ({ freqs: [(C4 * 12) / a, (C4 * 12) / b], label: `ハンマー ${a} と ${b} → ${a / gcd(a, b)}:${b / gcd(a, b)}` })) },
+      ...([[12, 6, "オクターブ"], [12, 8, "完全五度"], [12, 9, "完全四度"], [9, 8, "全音"]] as const).map(([a, b, name]) => ({
+        label: `${a} と ${b}`,
+        seq: () => [{ freqs: [(C4 * 12) / a, (C4 * 12) / b], label: `${a}:${b} = ${a / gcd(a, b)}:${b / gcd(a, b)}（${name}）`, beats: 2 }],
+      })),
+    ],
+    answer:
+      "12:6 = <b>2:1（オクターブ）</b>、12:8 = <b>3:2（完全五度）</b>、12:9 = <b>4:3（完全四度）</b> が澄み、9:8（全音）だけが濁る。比が単純なほど、重ねた波形が短い周期でくり返す。<br>" +
+      "ただし伝説は <b>物理的には誤り</b>。ハンマーの音の高さは重さに比例しない。16 世紀末、ヴィンチェンツォ・ガリレイは、弦に吊るす重りで同じ音程を作るには比を 2 乗しなければならないことを示した。それでも「響きの良さは数の比で書ける」という直感は正しかった。",
   },
-  {
-    title: "1. 音は周波数、オクターブは ×2",
-    math: "音高 ∝ log₂ f",
-    html:
-      "C3 → C4 → C5 と鳴らす。周波数は 130.8 → 261.6 → 523.3 Hz と <b>2 倍ずつ</b> 増えるが、耳には <b>等間隔</b> に上がって聞こえる。" +
-      "だから音高は周波数の <b>対数</b> で測るのが自然。log₂ f の整数部分がオクターブ、小数部分（を 12 倍したもの）がピッチクラス（音名）になる。",
+  c1: {
+    lead: "C3 → C4 → C5 と鳴らす。周波数は 130.8 → 261.6 → 523.3 Hz。耳にはどう聞こえるか。",
+    touchLabel: "鳴らす音",
+    mapCaption: "波形の表示幅は 20 ms。高い音ほど同じ幅に多くの山が入る。",
     draw: "waves",
-    seq: () => [48, 60, 72, 60].map((m) => ({ freqs: [tet(m)], label: `${["C3", "C4", "C5", "C4"][[48, 60, 72, 60].indexOf(m)]}  ${tet(m).toFixed(1)} Hz` })),
-    secondsPerBeat: 1.2,
     window: 0.02,
-    links: [["spectrum", "① 倍音スペクトルで対数軸を見る"]],
+    secondsPerBeat: 1.2,
+    variants: [
+      { label: "C3 → C4 → C5", seq: () => [48, 60, 72].map((m, i) => ({ freqs: [tet(m)], label: `${["C3", "C4", "C5"][i]}  ${tet(m).toFixed(1)} Hz` })) },
+      { label: "C4 と C5 を同時に", seq: () => [{ freqs: [tet(60), tet(72)], label: "2:1 — ほぼ 1 つの音に溶ける", beats: 3 }] },
+    ],
+    answer:
+      "周波数は <b>2 倍ずつ</b> 増えるのに、耳には <b>等間隔</b> に上がって聞こえる。だから音高は周波数の <b>対数</b> log₂ f で測るのが自然。<br>" +
+      "2 倍（オクターブ）違う音は同時に鳴らすとほぼ溶け合い、世界中の多くの音楽で「同じ音名」として扱われる。整数部分がオクターブ、小数部分が音名 —— 音名は <b>円</b> の上に住む。",
   },
-  {
-    title: "2. 音程は比。単純な比ほど澄む",
-    math: "2:1, 3:2, 4:3, 5:4 …",
-    html:
-      "C4 に対して 2 音目を 3:2（完全五度）→ 45:32（増四度）→ 16:15（短二度）と変える。" +
-      "合成波形（白）は <b>比が単純なほど短い周期でくり返す</b>。3:2 なら C4 の 2 周期で元に戻る。複雑な比ではなかなか戻らず、うねり（唸り）が出る。",
+  c2: {
+    lead: "C4 に 2 音目を重ねる。どれが澄み、どれが濁るか。比の数字を見て予想してから ▶。",
+    touchLabel: "2 音目の比",
+    mapCaption: "下段（白）が重ねた波形。比が単純なら金の縦線（くり返しの周期）が短い間隔で並ぶ。",
     draw: "waves",
-    seq: () =>
-      ([[3, 2], [45, 32], [16, 15], [5, 4], [2, 1]] as const).map(([p, q]) => ({ freqs: [C4, (C4 * p) / q], label: `${p}:${q}` })),
+    window: 0.03,
     secondsPerBeat: 1.8,
-    window: 0.03,
-    links: [["spectrum", "① 音程スイープで谷を探す"], ["lissajous", "② 2 音のリサージュ図形"]],
+    variants: [
+      { label: "順に比べる", seq: () => ([[2, 1], [3, 2], [4, 3], [5, 4], [45, 32], [16, 15]] as const).map(([p, q]) => ({ freqs: [C4, (C4 * p) / q], label: `${p}:${q}` })) },
+      intervalVariant(3, 2, "完全五度"),
+      intervalVariant(4, 3, "完全四度"),
+      intervalVariant(5, 4, "長三度"),
+      intervalVariant(45, 32, "増四度"),
+      intervalVariant(16, 15, "短二度"),
+    ],
+    answer:
+      "2:1・3:2・4:3 がいちばん澄み、5:4 がそれに次ぎ、45:32 と 16:15 は濁る。<b>比が単純なほど協和</b>する。<br>" +
+      "理由は 2 つの見方ができる。① 重ねた波形が短い周期でくり返す（3:2 なら C4 の 2 周期）。② 楽器の音は f, 2f, 3f … の <b>倍音</b> を含み、単純な比ほど倍音どうしがぴったり重なって、近すぎてぶつかる（唸る）組が少ない。<br>" +
+      "② は音色に依存する。鉄琴やガムランの金属打楽器のように倍音が整数倍でない楽器では、澄む比そのものが動く（深掘り：倍音スペクトルで音色を変える）。",
   },
-  {
-    title: "3. 12 平均律は近似",
-    math: "2^(k/12) ≈ p/q",
-    html:
-      "1 オクターブを 12 等分した 2^(k/12) は、単純な比に <b>近いが等しくない</b>。完全五度は 2 セントしかずれないが、長三度は 14 セントもずれる。" +
-      "下の数直線で、純正の比（金）と平均律（白）を比べてほしい。▶ で <b>純正の長三度 5:4</b> と <b>平均律の長三度</b> を交互に鳴らす。平均律の方がわずかにうねる。",
+  c3: {
+    lead:
+      "いちばん澄む 3:2 だけで音を作る。C に 3/2 を掛け、2 を超えたら半分にする（オクターブ内に折り返す）。古代中国の <b>三分損益法</b>（弦の長さを 1/3 減らす・1/3 増やすを交互に）も、ピタゴラスの音律も、この同じ手続き。何回積むと何が起きるか。",
+    touchLabel: "五度を積む回数",
+    mapCaption: "円 = 1 オクターブ（1200 セント）。点は積んだ音、線は積んだ順。薄い目盛りは 12 等分の位置。",
+    draw: "fifths",
+    secondsPerBeat: 0.55,
+    variants: [fifthsVariant(4, "4 回 → 5 音"), fifthsVariant(6, "6 回 → 7 音"), fifthsVariant(11, "11 回 → 12 音"), fifthsVariant(12, "12 回目")],
+    answer:
+      "<b>4 回で 5 音</b>：ド・レ・ミ・ソ・ラ。中国では <b>宮・商・角・徴・羽</b> の五声と呼び、日本のヨナ抜き音階と同じ並び。間隔は全音と短三度だけで、半音が無い。<br>" +
+      "<b>6 回で 7 音</b>：全音 5 つと半音 2 つ。西洋の全音階の骨組み。<br>" +
+      `<b>11 回で 12 音</b>。そして <b>12 回目は出発点に戻らない</b>。(3/2)¹² ÷ 2⁷ ≈ 1.0136、つまり ${PYTHAGOREAN_COMMA_CENTS.toFixed(2)} セント高い（ピタゴラス・コンマ）。` +
+      "5 音・7 音・12 音で区切りが良いのは、そこで隙間の大きさが 2 種類にそろうから。円は閉じない —— どこかで妥協が要る。",
+  },
+  c4: {
+    lead: `12 回積んでも ${PYTHAGOREAN_COMMA_CENTS.toFixed(1)} セントのずれが残る。このずれをどこに押し付けるかが <b>音律</b>。現代のピアノの 12 平均律と、純正な比を比べて聴く。`,
+    touchLabel: "比べる音程",
+    mapCaption: "白 = 12 平均律 2^(k/12)、金 = 純正の比。下の数字 = 純正からのずれ（セント、10¢ を超えると赤）。縦線は鳴っている 2 音目。",
     draw: "ratios",
-    seq: () => [
-      { freqs: [C4, C4 * 1.25], label: "純正 5:4" },
-      { freqs: [C4, tet(64)], label: "平均律 2^(4/12)" },
-      { freqs: [C4, C4 * 1.25], label: "純正 5:4" },
-      { freqs: [C4, tet(64)], label: "平均律 2^(4/12)" },
-    ],
     secondsPerBeat: 2.2,
-    links: [["lissajous", "② 純正律と平均律で曲線が閉じるか比べる"]],
-  },
-  {
-    title: "4. ドミソ = 4 : 5 : 6",
-    math: "f, 5/4·f, 3/2·f",
-    html:
-      "長三和音は 3 つの周波数がちょうど <b>4 : 5 : 6</b>。合成波形は、3 音に共通の「仮想の基音」f/4 の周期でくり返す（波形の上の目盛り）。" +
-      "短三和音は 10 : 12 : 15 と比が複雑になり、くり返しの周期が長くなる。これが明るい / 暗いの数学的な違いの 1 つ。",
-    draw: "waves",
-    seq: () => [
-      { freqs: [C4, C4 * 1.25, C4 * 1.5], label: "長三和音 4:5:6" },
-      { freqs: [C4, C4 * 1.2, C4 * 1.5], label: "短三和音 10:12:15" },
+    variants: [
+      {
+        label: "長三度：純正 5:4 と平均律",
+        seq: () => [
+          { freqs: [C4, C4 * 1.25], label: "純正 5:4" },
+          { freqs: [C4, tet(64)], label: "平均律 2^(4/12)" },
+          { freqs: [C4, C4 * 1.25], label: "純正 5:4" },
+          { freqs: [C4, tet(64)], label: "平均律 2^(4/12)" },
+        ],
+      },
+      {
+        label: "完全五度：純正 3:2 と平均律",
+        seq: () => [
+          { freqs: [C4, C4 * 1.5], label: "純正 3:2" },
+          { freqs: [C4, tet(67)], label: "平均律 2^(7/12)" },
+          { freqs: [C4, C4 * 1.5], label: "純正 3:2" },
+          { freqs: [C4, tet(67)], label: "平均律 2^(7/12)" },
+        ],
+      },
     ],
-    secondsPerBeat: 2.4,
-    window: 0.035,
-    links: [["chroma-clock", "③ 12 角形上の三角形として見る"], ["tonnetz", "④ トネッツの三角形として見る"]],
+    answer:
+      "<b>12 平均律</b> はずれを 12 の五度に均等に配る。五度は 2 セント狭いだけでほぼ聞き分けられないが、その代わり長三度が 14 セント広くなり、わずかにうねる。どの調にも同じように転調できることと引き換えの近似。<br>" +
+      "12 平均律の正確な計算は、明の <b>朱載堉</b>（『律学新説』1584 年）と、ほぼ同じ頃のヨーロッパで別々に行われた。<br>" +
+      "12 に切らない答えもある。インドネシアのガムランのスレンドロ（ほぼ 5 等分）、アラブ音楽の半音と全音のあいだの中立音程、インド音楽のドローンを基準にした純正な音程。これらの聴き比べは今後この章に加える。<br>" +
+      "和音ごとに純正にすると何が起きるかは、深掘り「純正の和声」で。",
   },
-  {
-    title: "5. 機能 = 緊張の山と谷",
-    math: "T → S → D → T",
-    html:
-      "I – IV – V7 – I を鳴らす。棒の高さは、倍音どうしの唸りから計算した <b>不協和度</b>（倍音列の音色で計算）。" +
-      "V7（ドミナント、赤）で山になり、I（トニック、緑）で谷に落ちる。「解決した」と感じるのは、この <b>緊張の解放</b>。",
-    draw: "tension",
-    seq: () => {
-      let prev: number[] | null = null;
-      return ["I", "IV", "V7", "I"].map((r) => {
-        const c = parseRoman(r, 0);
-        const midis = leadVoices(prev, c);
-        prev = midis;
-        return { freqs: midis.map(tet), label: `${r} = ${c.name}` };
-      });
-    },
-    secondsPerBeat: 1.6,
-    links: [["progression", "⑥ 進行の緊張度の時系列"]],
+  c5: {
+    lead:
+      "オクターブを切っても、全部の音を使う歌はほとんどない。<b>どの音を選ぶか</b> が音階。同じ「度数の旋律」を、音階だけ取り替えて鳴らす。どこの土地の歌に聞こえるか。",
+    touchLabel: "音階（主音はすべて C）",
+    mapCaption: "円：12 角形の上で、選んだ音が多角形になる。帯：隣り合う音の間隔。日本の 4 音階は、完全四度の枠（太線）と中の 1 音で描く。",
+    draw: "scale",
+    secondsPerBeat: 0.42,
+    variants: WORLD_SCALES.map((_, i) => scaleVariant(i)),
+    answer:
+      "日本の 4 つの音階は、<b>完全四度（4:3）の枠の中に音を 1 つ置いた形（テトラコルド）を 2 つ並べたもの</b> として整理できる（小泉文夫の理論）。中の音が枠の下から 1・2・3・4 半音上で、<b>都節・律・民謡・琉球</b>。枠は共通で、変わるのは 1 か所だけ。<br>" +
+      "中国の五声と比べると、民謡音階は五声の羽調と、律音階は徴調と <b>同じ 5 音の並び</b>。違うのはどの音を主音（落ち着く音）にするか。<br>" +
+      "どの音階も、2 章の澄んだ比 —— 五度 3:2 と四度 4:3 —— を骨組みに持つ。物理が素材の選び方を縛っている。※音階名は理論上のモデルで、実際の演奏の音高は揺れる。",
   },
-  {
-    title: "6. 進行 = 空間の中の短い経路",
-    math: "Σ|Δ| 最小",
-    html:
-      "C → Am → F → G → C。隣り合う和音は 2 音を共有し、残りの音も <b>半音か全音</b> しか動かない（声部連結）。" +
-      "トネッツでは隣の三角形へ、和音空間では短い距離の移動になる。良い進行は、空間の中を <b>少ない移動</b> で巡る経路。",
+  c6: {
+    lead: "選んだ音を <b>同時に</b> 鳴らす。世界の答えは三和音だけではない。それぞれ、どんな響きか予想してから ▶。",
+    touchLabel: "重ね方",
+    mapCaption: "下段（白）が重ねた波形。くり返しの周期が短いほど、溶け合って 1 つの響きに聞こえやすい。",
     draw: "waves",
-    seq: () => {
-      let prev: number[] | null = null;
-      return ["I", "vi", "IV", "V", "I"].map((r) => {
-        const c = parseRoman(r, 0);
-        const midis = leadVoices(prev, c);
-        prev = midis;
-        return { freqs: midis.map(tet), label: `${r} = ${c.name}` };
-      });
-    },
-    secondsPerBeat: 1.5,
-    window: 0.03,
-    links: [["tonnetz", "④ トネッツの経路"], ["progression", "⑥ 和音空間の軌跡"]],
+    window: 0.04,
+    secondsPerBeat: 1,
+    variants: [
+      chordVariant("平行五度 2:3", [2, 3], C4 / 2, "オルガヌム（中世ヨーロッパ）"),
+      chordVariant("四度の積み重ね 9:12:16", [9, 12, 16], tet(57), "四度堆積（近代・ジャズ）"),
+      chordVariant("長三和音 4:5:6", [4, 5, 6], C4, "長三和音"),
+      chordVariant("短三和音 10:12:15", [10, 12, 15], C4, "短三和音"),
+      chordVariant("自然七度 4:5:6:7", [4, 5, 6, 7], C4 / 2, "属七の純正形（バーバーショップ）"),
+      {
+        label: "ドローン＋旋律",
+        window: 0.02,
+        seq: () =>
+          [0, 2, 4, 7, 9, 7, 4, 2, 0].map((s, i) => ({
+            freqs: [tet(48), tet(55), tet(72 + s)],
+            label: "C と G を鳴らし続け、その上で歌う（インド、バグパイプ）",
+            beats: i === 8 ? 2.5 : 0.6,
+          })),
+      },
+    ],
+    answer:
+      "<b>2:3</b> はもっとも単純で、空虚なほど澄む。中世ヨーロッパの最初期の多声音楽（オルガヌム）は旋律を 5 度や 4 度で平行に重ねた。<br>" +
+      "<b>4:5:6</b> は 3 つの音に共通の「仮想の基音」f/4 があり、短い周期で溶け合う。三和音は「5 の比を使う」と決めた文化の選択で、10:12:15 の短三和音は周期が長い分だけ陰る。<br>" +
+      "<b>4:5:6:7</b> の 7 は 12 平均律に無い音（約 31 セント低い）。<b>9:12:16</b> は 4:3 を 2 回重ねた響きで、明暗がはっきりしない。<br>" +
+      "<b>ドローン</b> は和音を動かさず、1 つの響きの上で旋律が緊張と解放を作る。中国・日本・アラブ・インドの伝統音楽の多くは、和音の連なりより、旋律の重なり（支声）やドローンを重視する。",
   },
-];
+  c7: {
+    lead:
+      "5 章の長音階の各音の上に、音階の音だけで 3 度ずつ重ねると 7 つの三和音ができる。ローマ数字 I〜vii は「主音から何番目か」のあだ名（大文字 = 長、小文字 = 短）。和音を <b>つなぐ</b> と何が起きるか。",
+    touchLabel: "聴く進行",
+    mapCaption: "棒の高さ = 倍音どうしの唸りから計算した不協和度（倍音列の音色）。色は機能：緑 T（トニック）、青 S（サブドミナント）、赤 D（ドミナント）。",
+    draw: "tension",
+    secondsPerBeat: 1.6,
+    variants: [
+      { label: "調の 7 つの和音", seq: () => romanSeq("I ii iii IV V vi vii°"), secondsPerBeat: 1.1 },
+      { label: "緊張の山と谷 I–IV–V7–I", seq: () => romanSeq("I IV V7 I") },
+      { label: "短い経路 I–vi–IV–V–I", seq: () => romanSeq("I vi IV V I"), draw: "waves", window: 0.03, secondsPerBeat: 1.5 },
+    ],
+    answer:
+      "V7（ドミナント）で不協和度が山になり、I（トニック）で谷に落ちる。「解決した」と感じるのは、この <b>緊張の解放</b>。<br>" +
+      "C → Am → F → G → C では、隣り合う和音が 2 音を共有し、残りの音も半音か全音しか動かない（声部連結）。トネッツでは隣の三角形へ、和音空間では短い移動になる。良い進行は、空間を <b>少ない移動</b> で巡る経路。<br>" +
+      "ただし、これは西洋の長調・短調の文法。沖縄の唄やブルース、旋法の音楽には、この「機能」だけでは説明できない響きがある（8 章「別の文法」は準備中）。",
+  },
+};
+
+function gcd(a: number, b: number): number {
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
 
 // ------------------------------------------------------------------ UI
-let stepIdx = 0;
+const engine = new AudioEngine<{ label: string; idx: number; func?: HarmonicFunction | null }>();
+const seq = new Sequencer(engine);
+const shell = createShell({ title: "学ぶ", subtitle: "物理 → 素材 → 文法。世界の響きを下から積む", current: "learn" });
+
+const READY = CHAPTERS.filter((c) => c.ready && CONTENT[c.id]);
+let chapterId = READY[0]!.id;
+let variantIdx = 0;
+
 const play = playButton(async (on) => {
   await engine.start();
-  if (on) startStep();
+  if (on) startVariant();
   else seq.stop();
 });
 seq.onEnd = () => play.set(false);
-const nav = h("div", { class: "hl-steps" });
-const prevBtn = h("button", { class: "hl-btn", type: "button" }, "← 前へ");
-const nextBtn = h("button", { class: "hl-btn", type: "button" }, "次へ →");
-prevBtn.addEventListener("click", () => go(stepIdx - 1));
-nextBtn.addEventListener("click", () => go(stepIdx + 1));
-shell.toolbar.append(play.el, prevBtn, nextBtn, nav);
-shell.toolbar.append(soundControls());
-
-const titleEl = h("h2", { style: "font-size:20px;color:var(--text);margin:0" });
-const mathEl = h("div", { class: "hl-math", style: "font-size:15px;margin:4px 0 10px" });
-const bodyEl = h("div", { class: "hl-note", style: "font-size:15px;line-height:1.8" });
-const linksEl = h("div", { class: "hl-steps", style: "margin-top:10px" });
-const textPanel = h("section", { class: "hl-panel" }, titleEl, mathEl, bodyEl, linksEl);
-const vizPanel = h("section", { class: "hl-panel" });
-const view = createCanvas(vizPanel, { aspect: 0.42, maxHeight: 380 });
-shell.main.append(vizPanel, textPanel);
-
-STEPS.forEach((s, i) => {
-  const b = h("button", { class: "hl-step", type: "button" }, String(i));
-  b.title = s.title;
-  b.addEventListener("click", () => go(i));
-  nav.append(b);
+const chips = h("div", { class: "hl-steps" });
+shell.toolbar.append(play.el, chips, soundControls());
+READY.forEach((c) => {
+  const b = h("button", { class: "hl-step", type: "button", "data-id": c.id }, c.no);
+  b.title = c.title;
+  b.addEventListener("click", () => go(c.id));
+  chips.append(b);
 });
 
-function go(i: number) {
-  stepIdx = Math.max(0, Math.min(STEPS.length - 1, i));
-  const s = STEPS[stepIdx]!;
-  titleEl.textContent = s.title;
-  mathEl.textContent = s.math;
-  bodyEl.innerHTML = s.html;
-  linksEl.replaceChildren(...s.links.map(([id, label]) => h("a", { class: "hl-btn", href: `../${id}/` }, label)));
-  nav.querySelectorAll(".hl-step").forEach((el, k) => el.classList.toggle("active", k === stepIdx));
-  history.replaceState(null, "", `#${stepIdx}`);
-  if (seq.playing) startStep();
+const lesson = lessonLayout(shell.main);
+lesson.onNavigate = (id) => {
+  go(id);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+const NARROW = window.innerWidth < 560;
+const view = createCanvas(lesson.map, NARROW ? { aspect: 1.2, maxHeight: 560 } : { aspect: 0.42, maxHeight: 380 });
+
+/** 円（左 or 上）と帯（右 or 下）の配置。狭い画面では縦に積む */
+function split(H: number, W: number) {
+  if (W < 560) {
+    const r = Math.min(H * 0.22, W * 0.32);
+    const cy = 48 + r + 16;
+    const y = cy + r + 90;
+    return { cx: W / 2, cy, r, x0: 16, x1: W - 16, y, top: y - 40 };
+  }
+  const r = Math.min(H * 0.34, W * 0.28);
+  return { cx: W * 0.28, cy: H * 0.56, r, x0: W * 0.56, x1: W - 20, y: H * 0.5, top: H * 0.2 };
 }
 
-function startStep() {
-  const s = STEPS[stepIdx]!;
+const content = () => CONTENT[chapterId]!;
+const variant = () => content().variants[variantIdx]!;
+const drawOf = () => variant().draw ?? content().draw;
+
+function go(id: string) {
+  if (!CONTENT[id]) id = READY[0]!.id;
+  chapterId = id;
+  const meta = CHAPTERS.find((c) => c.id === id)!;
+  const c = content();
+  lesson.show(meta, { lead: c.lead, touchLabel: c.touchLabel, answer: c.answer, mapCaption: c.mapCaption });
+  chips.querySelectorAll<HTMLElement>(".hl-step").forEach((el) => el.classList.toggle("active", el.dataset.id === id));
+  history.replaceState(null, "", `#${id}`);
+  selectVariant(0);
+}
+
+function selectVariant(i: number) {
+  variantIdx = i;
+  const c = content();
+  lesson.touch.replaceChildren(
+    ...c.variants.map((v, k) => {
+      const b = h("button", { class: `hl-step${k === i ? " active" : ""}`, type: "button" }, v.label);
+      b.addEventListener("click", () => {
+        selectVariant(k);
+        if (!play.el.classList.contains("playing")) play.el.click();
+      });
+      return b;
+    }),
+  );
+  if (seq.playing) startVariant();
+}
+
+function startVariant() {
+  const v = variant();
   seq.loop = false;
-  seq.glide = stepIdx >= 5 ? 0.1 : 0.03;
-  seq.secondsPerBeat = s.secondsPerBeat;
-  seq.setSteps(s.seq().map((x, i) => ({ freqs: x.freqs, beats: x.beats, meta: { label: x.label, idx: i } })));
+  seq.glide = chapterId === "c7" ? 0.1 : 0.03;
+  seq.secondsPerBeat = v.secondsPerBeat ?? content().secondsPerBeat;
+  seq.setSteps(v.seq().map((x, i) => ({ freqs: x.freqs, beats: x.beats, meta: { label: x.label, idx: i, func: x.func } })));
   seq.start(0);
   play.set(true);
 }
 
-go(Math.max(0, Number(location.hash.slice(1) || 0)));
+// 旧 URL（#0〜#6 = 旧ステップ番号）を章に読み替える
+const OLD_STEPS = ["prologue", "c1", "c2", "c4", "c6", "c7", "c7"];
+const hash = location.hash.slice(1);
+go(/^\d+$/.test(hash) ? (OLD_STEPS[Number(hash)] ?? "prologue") : hash || "prologue");
 
 // ------------------------------------------------------------------ drawing
 loop(() => {
-  const s = STEPS[stepIdx]!;
   const st = engine.stateAt();
   const { ctx, width: W, height: H } = view;
   ctx.clearRect(0, 0, W, H);
-  const freqs = st.level > 0.01 ? st.freqs : s.seq()[0]!.freqs;
-  const label = st.event?.meta?.label ?? s.seq()[0]!.label;
-  const level = st.level > 0.01 ? st.level : 0.35;
-  if (s.draw === "waves") drawWaves(freqs, s.window ?? 0.02, level);
-  else if (s.draw === "ratios") drawRatios(freqs);
-  else drawTension(s, st.event?.meta?.idx ?? -1);
+  const items = variant().seq();
+  const live = st.level > 0.01;
+  const freqs = live ? st.freqs : items[0]!.freqs;
+  const label = live ? (st.event?.meta?.label ?? "") : items[0]!.label;
+  const active = live ? (st.event?.meta?.idx ?? -1) : -1;
+  const d = drawOf();
+  if (d === "waves") drawWaves(freqs, variant().window ?? content().window ?? 0.02, live ? st.level : 0.35);
+  else if (d === "ratios") drawRatios(freqs);
+  else if (d === "tension") drawTension(items, active);
+  else if (d === "fifths") drawFifths(variant().n ?? 4, live ? freqs : []);
+  else drawScale(variant().n ?? 0, live ? freqs : []);
   ctx.fillStyle = "rgba(232,235,242,0.95)";
-  ctx.font = "700 18px system-ui, sans-serif";
+  ctx.font = "700 16px system-ui, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText(label, 12, 26);
+  ctx.fillText(label, 12, 24);
 });
 
 function drawWaves(freqs: number[], win: number, level: number) {
@@ -233,7 +405,6 @@ function drawWaves(freqs: number[], win: number, level: number) {
   const laneH = (H - 50) / (n + 1.6);
   const top = 40;
   const N = Math.min(1600, Math.round(W * 1.5));
-  // 各声部
   freqs.forEach((f, i) => {
     const y0 = top + laneH * (i + 0.5);
     ctx.strokeStyle = pcColorContinuous(freqToPc(f), 0.9);
@@ -249,9 +420,10 @@ function drawWaves(freqs: number[], win: number, level: number) {
     ctx.stroke();
     ctx.fillStyle = pcColorContinuous(freqToPc(f), 0.9);
     ctx.font = "11px monospace";
-    ctx.fillText(`${f.toFixed(1)} Hz`, W - 80, y0 - laneH * 0.42);
+    ctx.textAlign = "right";
+    ctx.fillText(`${f.toFixed(1)} Hz`, W - 8, y0 - laneH * 0.42);
+    ctx.textAlign = "left";
   });
-  // 合成波形
   const yS = top + laneH * (n + 0.8);
   ctx.strokeStyle = `rgba(255,255,255,${0.5 + 0.5 * level})`;
   ctx.lineWidth = 2;
@@ -266,15 +438,14 @@ function drawWaves(freqs: number[], win: number, level: number) {
     else ctx.moveTo(x, py);
   }
   ctx.stroke();
-  // くり返しの周期（最低音 × LCM(分母)）
+  ctx.font = "11px monospace";
   if (freqs.length >= 2) {
     const f0 = Math.min(...freqs);
-    const den = freqs.map((f) => simplestRatio(f / f0, 3, 64).q).reduce((a, b) => lcmInt(a, b), 1);
+    const den = freqs.map((f) => simplestRatio(f / f0, 3, 64).q).reduce((a, b) => (a / gcd(a, b)) * b, 1);
     const period = den / f0;
     if (period < win * 1.01) {
       ctx.strokeStyle = "rgba(245,196,107,0.8)";
       ctx.fillStyle = "rgba(245,196,107,0.9)";
-      ctx.font = "11px monospace";
       for (let t = 0; t <= win + 1e-9; t += period) {
         const x = (t / win) * W;
         ctx.beginPath();
@@ -285,20 +456,12 @@ function drawWaves(freqs: number[], win: number, level: number) {
       ctx.fillText(`くり返し周期 ${(period * 1000).toFixed(2)} ms（仮想基音 ${(1 / period).toFixed(1)} Hz）`, 12, H - 8);
     } else {
       ctx.fillStyle = "rgba(255,122,133,0.9)";
-      ctx.font = "11px monospace";
       ctx.fillText(`くり返し周期 ${(period * 1000).toFixed(1)} ms — 表示幅 ${(win * 1000).toFixed(0)} ms では戻らない`, 12, H - 8);
     }
-  } else {
+  } else if (freqs[0]) {
     ctx.fillStyle = "rgba(139,147,167,0.9)";
-    ctx.font = "11px monospace";
-    ctx.fillText(`表示幅 ${(win * 1000).toFixed(0)} ms。周期 = 1/f = ${((1 / freqs[0]!) * 1000).toFixed(2)} ms`, 12, H - 8);
+    ctx.fillText(`表示幅 ${(win * 1000).toFixed(0)} ms。周期 = 1/f = ${((1 / freqs[0]) * 1000).toFixed(2)} ms`, 12, H - 8);
   }
-}
-
-function lcmInt(a: number, b: number): number {
-  let x = a, y = b;
-  while (y) [x, y] = [y, x % y];
-  return (a / x) * b;
 }
 
 function drawRatios(freqs: number[]) {
@@ -325,23 +488,18 @@ function drawRatios(freqs: number[]) {
     ctx.fillStyle = "rgba(232,235,242,0.85)";
     ctx.fillText(String(k), x, y + 28);
     const [p, q] = simple[k]!;
-    const xs = xOf(p / q);
     const c = cents(2 ** (k / 12), p / q);
     ctx.fillStyle = "rgba(245,196,107,0.95)";
     ctx.beginPath();
-    ctx.arc(xs, y - 26, 4, 0, Math.PI * 2);
+    ctx.arc(xOf(p / q), y - 26, 4, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillText(`${p}:${q}`, xs, y - 36);
+    if (W > 600 || k % 2 === 0 || k === 7) ctx.fillText(`${p}:${q}`, xOf(p / q), y - 36);
     ctx.fillStyle = Math.abs(c) > 10 ? "rgba(255,122,133,0.9)" : "rgba(139,147,167,0.9)";
     ctx.fillText(`${c >= 0 ? "+" : ""}${c.toFixed(0)}¢`, x, y + 44);
   }
-  ctx.fillStyle = "rgba(139,147,167,0.9)";
   ctx.textAlign = "left";
-  ctx.fillText("白 = 平均律 2^(k/12)、金 = 純正の比、下の数字 = 純正からのずれ（セント）", 12, H - 8);
-  // 現在の 2 音目
   if (freqs.length >= 2) {
-    const r = freqs[1]! / freqs[0]!;
-    const x = xOf(r);
+    const x = xOf(freqs[1]! / freqs[0]!);
     ctx.strokeStyle = pcColor(4, 1);
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -352,24 +510,213 @@ function drawRatios(freqs: number[]) {
   }
 }
 
-function drawTension(s: Step, active: number) {
+function drawTension(items: Item[], active: number) {
   const { ctx, width: W, height: H } = view;
-  const items = s.seq();
   const vals = items.map((it) => chordDissonance(it.freqs));
   const max = Math.max(...vals) * 1.2;
   const bw = W / items.length;
-  const funcs = ["T", "S", "D", "T"] as const;
+  const fs = items.length > 5 ? 11 : 13;
   items.forEach((it, i) => {
-    const hgt = (vals[i]! / max) * (H - 80);
-    ctx.globalAlpha = i === active ? 1 : 0.4;
-    ctx.fillStyle = FUNC_COLORS[funcs[i] ?? "T"];
+    const hgt = (vals[i]! / max) * (H - 90);
+    ctx.globalAlpha = i === active || active < 0 ? 1 : 0.4;
+    ctx.fillStyle = it.func ? FUNC_COLORS[it.func] : "rgba(139,147,167,0.8)";
     ctx.fillRect(i * bw + bw * 0.2, H - 30 - hgt, bw * 0.6, hgt);
     ctx.globalAlpha = 1;
     ctx.fillStyle = "rgba(232,235,242,0.9)";
-    ctx.font = "13px system-ui, sans-serif";
+    ctx.font = `${fs}px system-ui, sans-serif`;
     ctx.textAlign = "center";
-    ctx.fillText(it.label, i * bw + bw / 2, H - 10);
+    ctx.fillText(it.label.split(" = ")[0]!, i * bw + bw / 2, H - 12);
     ctx.fillText(vals[i]!.toFixed(2), i * bw + bw / 2, H - 36 - hgt);
   });
+  ctx.textAlign = "left";
+}
+
+/** 1200 セントの円。角度 0 = 上、時計回り */
+function circleGeom(cx: number, cy: number, r: number) {
+  return (c: number, rr = r): [number, number] => {
+    const a = (c / 1200) * Math.PI * 2 - Math.PI / 2;
+    return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr];
+  };
+}
+
+function drawCircleFrame(cx: number, cy: number, r: number) {
+  const { ctx } = view;
+  const at = circleGeom(cx, cy, r);
+  ctx.strokeStyle = "rgba(255,255,255,0.18)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let k = 0; k < 12; k++) {
+    const [x0, y0] = at(k * 100, r - 5);
+    const [x1, y1] = at(k * 100, r + 5);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
+}
+
+/** 3 章：五度を積んだ点と、積んだ順の線（星形） */
+function drawFifths(n: number, live: number[]) {
+  const { ctx, width: W, height: H } = view;
+  const L = split(H, W);
+  const { cx, cy, r } = L;
+  const at = circleGeom(cx, cy, r);
+  drawCircleFrame(cx, cy, r);
+  const pts = stackFifths(n);
+  ctx.strokeStyle = "rgba(245,196,107,0.55)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  pts.forEach((p, i) => {
+    const [x, y] = at(p.cents);
+    if (i) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+  const livePc = live.map((f) => mod12(freqToPc(f)) * 100);
+  pts.forEach((p) => {
+    const [x, y] = at(p.cents);
+    const on = livePc.some((c) => Math.abs(c - p.cents) < 2 || Math.abs(c - p.cents) > 1198);
+    ctx.fillStyle = pcColorContinuous(p.cents / 100, 1);
+    ctx.beginPath();
+    ctx.arc(x, y, on ? 9 : 6, 0, Math.PI * 2);
+    ctx.fill();
+    const [tx, ty] = at(p.cents, r + 20);
+    ctx.fillStyle = "rgba(232,235,242,0.85)";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(p.step === 0 ? "0" : String(p.step), tx, ty + 4);
+  });
+  if (n === 12) {
+    // 出発点と 12 回目のすき間を拡大して示す
+    ctx.strokeStyle = "rgba(255,122,133,0.95)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 34, -Math.PI / 2, -Math.PI / 2 + (PYTHAGOREAN_COMMA_CENTS / 1200) * Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "rgba(255,122,133,0.95)";
+    ctx.textAlign = "left";
+    const [lx, ly] = at(60, r + 40);
+    ctx.fillText(`すき間 ${PYTHAGOREAN_COMMA_CENTS.toFixed(2)}¢`, lx, ly);
+  }
+  // 右側：音高順の間隔
+  {
+    const cs = stackedScaleCents(Math.min(n, 11));
+    const steps = scaleSteps(cs);
+    const { x0, x1, y } = L;
+    ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(139,147,167,0.95)";
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.fillText("隣り合う音の間隔（セント）", x0, y - 40);
+    let acc = 0;
+    steps.forEach((s) => {
+      const a = x0 + (acc / 1200) * (x1 - x0);
+      const b = x0 + ((acc + s) / 1200) * (x1 - x0);
+      const big = s > 150;
+      ctx.fillStyle = big ? "rgba(127,180,255,0.7)" : "rgba(245,196,107,0.8)";
+      ctx.fillRect(a + 1, y - 12, b - a - 2, 24);
+      ctx.fillStyle = "rgba(232,235,242,0.9)";
+      ctx.font = "10px monospace";
+      ctx.textAlign = "center";
+      if (b - a > 22) ctx.fillText(String(Math.round(s)), (a + b) / 2, y + 30);
+      acc += s;
+    });
+    const kinds = [...new Set(steps.map((s) => Math.round(s)))].length;
+    ctx.textAlign = "left";
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.fillStyle = "rgba(232,235,242,0.9)";
+    ctx.fillText(`${cs.length} 音、間隔は ${kinds} 種類`, x0, y + 56);
+  }
+  ctx.textAlign = "left";
+  ctx.fillStyle = "rgba(139,147,167,0.9)";
+  ctx.font = "11px monospace";
+  ctx.fillText(`1 回 = ×3/2（${FIFTH_CENTS.toFixed(1)}¢）。数字は何回目か`, 12, H - 8);
+}
+
+/** 5 章：12 角形の上の音階と、四度の枠 */
+function drawScale(i: number, live: number[]) {
+  const { ctx, width: W, height: H } = view;
+  const s = WORLD_SCALES[i]!;
+  const L = split(H, W);
+  const { cx, cy, r } = L;
+  const at = circleGeom(cx, cy, r);
+  drawCircleFrame(cx, cy, r);
+  const livePcs = live.map((f) => Math.round(mod12(freqToPc(f))) % 12);
+  ctx.fillStyle = "rgba(245,196,107,0.12)";
+  ctx.strokeStyle = "rgba(245,196,107,0.8)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  s.degrees.forEach((d, k) => {
+    const [x, y] = at(d * 100);
+    if (k) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  const NAMES = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
+  for (let k = 0; k < 12; k++) {
+    const inScale = s.degrees.includes(k);
+    const [x, y] = at(k * 100);
+    const on = livePcs.includes(k);
+    ctx.fillStyle = inScale ? pcColor(k, 1) : "rgba(255,255,255,0.15)";
+    ctx.beginPath();
+    ctx.arc(x, y, on ? 10 : inScale ? 6 : 3, 0, Math.PI * 2);
+    ctx.fill();
+    const [tx, ty] = at(k * 100, r + 18);
+    ctx.fillStyle = inScale ? "rgba(232,235,242,0.95)" : "rgba(139,147,167,0.5)";
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(NAMES[k]!, tx, ty + 4);
+  }
+  // 右（狭い画面では下）：間隔の帯（0〜12 半音）
+  const { x0, x1, y } = L;
+  const X = (semi: number) => x0 + (semi / 12) * (x1 - x0);
+  ctx.textAlign = "left";
+  ctx.font = "12px system-ui, sans-serif";
+  ctx.fillStyle = "rgba(139,147,167,0.95)";
+  ctx.fillText(W < 560 ? s.group : `${s.group}｜${s.note}`, x0, L.top);
+  const ds = [...s.degrees, 12];
+  for (let k = 0; k + 1 < ds.length; k++) {
+    const a = X(ds[k]!);
+    const b = X(ds[k + 1]!);
+    const step = ds[k + 1]! - ds[k]!;
+    ctx.fillStyle = step === 1 ? "rgba(255,122,133,0.75)" : step >= 3 ? "rgba(127,180,255,0.7)" : "rgba(245,196,107,0.75)";
+    ctx.fillRect(a + 1, y - 12, b - a - 2, 24);
+    ctx.fillStyle = "rgba(11,13,18,0.9)";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(String(step), (a + b) / 2, y + 4);
+  }
+  if (s.tetrachord) {
+    // 四度の枠 [0,5] と [7,12]、中の音
+    ctx.strokeStyle = "rgba(232,235,242,0.95)";
+    ctx.lineWidth = 3;
+    for (const base of [0, 7]) {
+      ctx.beginPath();
+      ctx.moveTo(X(base), y + 30);
+      ctx.lineTo(X(base), y + 40);
+      ctx.lineTo(X(base + 5), y + 40);
+      ctx.lineTo(X(base + 5), y + 30);
+      ctx.stroke();
+      const inner = base + TETRACHORD_INNER[s.tetrachord];
+      ctx.fillStyle = "rgba(245,196,107,1)";
+      ctx.beginPath();
+      ctx.arc(X(inner), y + 40, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "rgba(232,235,242,0.9)";
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(W < 560 ? `四度の枠 ×2、中の音 +${TETRACHORD_INNER[s.tetrachord]}` : `四度の枠（4:3）×2、中の音は枠の下から ${TETRACHORD_INNER[s.tetrachord]} 半音`, x0, y + 64);
+  } else {
+    ctx.fillStyle = "rgba(139,147,167,0.9)";
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("数字 = 隣の音までの半音数（赤 = 半音、青 = 3 半音以上）", x0, y + 40);
+  }
   ctx.textAlign = "left";
 }

@@ -1,21 +1,21 @@
 # harmonia-lab
 
-音楽理論を **周波数比** と **Z₁₂ の幾何** で可視化し、演奏しながら学ぶ Web アプリ群です。
+音楽理論を **周波数比** と **幾何** で可視化し、西洋に限らず世界の響き（中国・日本・沖縄…）を同じ地図の上で、演奏しながら学ぶ Web アプリ群です。
 
 🌐 **サイト：[k-ohki.github.io/harmonia-lab](https://k-ohki.github.io/harmonia-lab/)**（まずは [学ぶ](https://k-ohki.github.io/harmonia-lab/learn/) から）
 
 > 本プロジェクトは個人的な学習・趣味のプロジェクトです。所属する組織とは関係がなく、内容の正確さや継続的な保守は保証しません。
 
-| ページ | 内容 |
+[学ぶ](https://k-ohki.github.io/harmonia-lab/learn/) は「物理 → 素材 → 文法」の 3 層を、序章から順に積み上げる構成です。
+
+| 層 | 章 |
 |---|---|
-| [学ぶ](https://k-ohki.github.io/harmonia-lab/learn/) | 鍛冶屋のハンマーの伝説から始まる 6 ステップのガイド |
-| [① 倍音スペクトル](https://k-ohki.github.io/harmonia-lab/spectrum/) | 倍音の重なりと不協和度、音色で変わる協和 |
-| [② リサージュ](https://k-ohki.github.io/harmonia-lab/lissajous/) | 位相空間の閉曲線（WebGPU） |
-| [③ クロマ時計](https://k-ohki.github.io/harmonia-lab/chroma-clock/) | 二面体群 D₁₂ と五度圏 |
-| [④ トネッツ](https://k-ohki.github.io/harmonia-lab/tonnetz/) | トーラス上の三和音と P / L / R |
-| [⑥ 進行](https://k-ohki.github.io/harmonia-lab/progression/) | 和音空間の軌跡と緊張度 |
-| [⑦ 純正の和声](https://k-ohki.github.io/harmonia-lab/pure-harmony/) | 適応純正律とコンマ・ポンプ |
-| [⑧ 群論ミュージック・クリエイター](https://k-ohki.github.io/harmonia-lab/dj/) | 群の作用（や定番の進行）で和音を、モチーフの変形（クラインの四元群）で旋律を、ユークリッド・リズムでビートを生成して切れ目なく流す。ダンス・J-POP・ヒーリング・オルゴール・ファミコン。録音した音も楽器に。AI DJ は [artifacts/](./artifacts/README.md) 参照 |
+| 物理（なぜ響きが澄むか、世界共通） | 序 鍛冶屋のハンマー／1 高さは対数／2 比と協和 |
+| 素材（オクターブをどう切り、何を選ぶか） | 3 五度を積む（三分損益法・ピタゴラス）／4 オクターブの切り方／5 音階（西洋・中国の五声・日本の 4 音階・琉球音階） |
+| 文法（どう重ね、どうつなぐか） | 6 縦に重ねる（オルガヌム・三和音・自然七度・ドローン）／7 和音をつなぐ／8 別の文法（準備中） |
+| 作る | 終 [ミュージック・クリエイター](https://k-ohki.github.io/harmonia-lab/dj/) |
+
+深掘りの道具（各章から呼ぶ）：[倍音スペクトル](https://k-ohki.github.io/harmonia-lab/spectrum/)・[リサージュ](https://k-ohki.github.io/harmonia-lab/lissajous/)・[クロマ時計](https://k-ohki.github.io/harmonia-lab/chroma-clock/)・[トネッツ](https://k-ohki.github.io/harmonia-lab/tonnetz/)・[進行](https://k-ohki.github.io/harmonia-lab/progression/)・[純正の和声](https://k-ohki.github.io/harmonia-lab/pure-harmony/)・[ミュージック・クリエイター](https://k-ohki.github.io/harmonia-lab/dj/)（AI DJ は [artifacts/](./artifacts/README.md) 参照）
 
 技術：TypeScript / Vite / pnpm、Rust → WASM、AudioWorklet、WebGPU。
 
