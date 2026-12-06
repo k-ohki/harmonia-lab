@@ -43,8 +43,10 @@ describe("group progression", () => {
     expect(GENERATORS.T4.order).toBe(3);
     expect(GENERATORS.T3.order).toBe(4);
     expect(orbit(C, ["T4"]).map((c) => c.name)).toEqual(["C", "E", "A♭"]);
-    expect(orbit(C, ["P", "L"]).length).toBe(6); // 六音音階サイクル
-    expect(orbit(C, ["L", "R"]).length).toBe(24); // 24 個すべての三和音を通る
+    // 語 PL は位数 3（途中の和音も数えると 6 個＝六音音階サイクル）
+    expect(orbit(C, ["P", "L"]).length).toBe(3);
+    // 語 LR は位数 12（途中も数えると 24 個すべての三和音を通る）
+    expect(orbit(C, ["L", "R"]).length).toBe(12);
     expect(orbit(C, ["T5"]).length).toBe(12);
   });
   it("transposition commutes with P, L, R", () => {
