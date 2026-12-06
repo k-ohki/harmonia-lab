@@ -12,7 +12,7 @@
 |---|---|
 | 物理（なぜ響きが澄むか、世界共通） | 序 鍛冶屋のハンマー／1 高さは対数／2 比と協和 |
 | 素材（オクターブをどう切り、何を選ぶか） | 3 五度を積む（三分損益法・ピタゴラス）／4 オクターブの切り方（12 平均律・三分損益・中全音・純正・スレンドロ・マカーム・ラーガ）／5 音階（西洋・中国の五声・日本の 4 音階・琉球音階） |
-| 文法（どう重ね、どうつなぐか） | 6 縦に重ねる（オルガヌム・三和音・自然七度・ドローン）／7 和音をつなぐ／8 別の文法（動く・平行・止まる） |
+| 文法（どう重ね、どうつなぐか） | 6 縦に重ねる（オルガヌム・三和音・自然七度・笙の合竹・ドローン）／7 和音をつなぐ／8 別の文法（動く・平行・止まる） |
 | 作る | 終 [ミュージック・クリエイター](https://k-ohki.github.io/harmonia-lab/dj/) |
 
 深掘りの道具（各章から呼ぶ）：[倍音スペクトル](https://k-ohki.github.io/harmonia-lab/spectrum/)・[リサージュ](https://k-ohki.github.io/harmonia-lab/lissajous/)・[クロマ時計](https://k-ohki.github.io/harmonia-lab/chroma-clock/)・[トネッツ](https://k-ohki.github.io/harmonia-lab/tonnetz/)・[進行](https://k-ohki.github.io/harmonia-lab/progression/)・[純正の和声](https://k-ohki.github.io/harmonia-lab/pure-harmony/)・[ミュージック・クリエイター](https://k-ohki.github.io/harmonia-lab/dj/)（AI DJ は [artifacts/](./artifacts/README.md) 参照）
