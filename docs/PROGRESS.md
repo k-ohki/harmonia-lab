@@ -26,11 +26,6 @@
 | T13 | `apps/tonnetz`：被覆平面＋3D トーラス、P/L/R 操作、経路 | T12 | claude-A | done |
 | T14 | `apps/progression`：和音空間、根音の五度圏、DFT、緊張度、ローマ数字入力 | T07,T12,T13 | claude-A | done |
 | T15 | 学習モード `apps/learn`（6 ステップ：対数・比・平均律・4:5:6・機能・経路。波形と数直線と緊張度） | T14 | claude-A | done |
-| T16 | WASM 合成の実機確認（Safari / Firefox で `harmonia synth backend: wasm` がコンソールに出るか、音質が JS 版と同じか）。Chrome は CI スモークテストで確認済み | T02 | | todo |
-| T17 | 不協和度・DFT の計算を WASM 側に寄せる（spectrum の曲線、progression の時系列）。速度比較して効果があれば | T16 | | todo |
-| T18 | iOS Safari での動作確認（AudioContext resume、WebGPU 非対応時のフォールバック、タッチ操作） | T02 | | todo |
-| T19 | Web MIDI 入力（任意）：弾いた和音をそのまま全ビューに流す | T05 | | todo |
-| T20 | 全ビュー同時表示のダッシュボード（同じ和音を 5 つの空間に同時に写す ＝ 設計原則 3） | T14 | | todo |
 | T21 | 学ぶ：プロローグ「鍛冶屋のハンマー」（伝説と物理的な誤り） | T15 | claude-A | done |
 | T22 | theory：純正律の格子（3^a·5^b·7^c）と調律戦略 4 種、コンマ・ポンプのテスト | T03 | claude-A | done |
 | T23 | `apps/pure-harmony`：⑦ 純正の和声（適応純正律の聴き比べ、格子上の漂流、ずれの時系列） | T22 | claude-A | done |
@@ -48,14 +43,12 @@
 | T35 | アーティファクト化：`scripts/build-artifact.mjs`（1 ファイル HTML）と `artifacts/claude-bridge.ts`、Worklet が使えない環境への備え | T33 | claude-A | review |
 | T36 | AI DJ（Claude がツールで次のセクションを計画、入力の検証、失敗時はローカル DJ）とアーティファクトの公開 | T35 | claude-A | review（アーティファクト公開済み。AI DJ の実行環境での動作は未確認） |
 | T37 | サンプラー：iPad 録音・ファイル取り込み・YIN による音高・部分音の解析・IndexedDB・スロット割り当て・サンプルの音色で和音 | T32 | claude-A | done |
-| T38 | AI DJ をアーティファクトの中で実際に動かして確認（同意の流れ、応答時間、ツール呼び出し） | T36 | | todo |
 | T40 | AI DJ を GitHub Pages でも：利用者の API キーで Messages API を直接呼ぶ（ツールのループ、キーはブラウザ内のみ） | T36 | claude-A | done |
 | T41 | AI エージェント（指示したときだけ）：Opus 5.5 による音のレシピ生成、音ライブラリ、指示のキャッシュ、トークン表示 | T40 | claude-A | done |
 | T42 | ⑧ クリエイターの土台：melody.ts（V₄ モチーフ・音階・アルペジオ）、recipe の wave 層と sustain、内蔵楽器、lead/arp スロット | T41 | claude-A | done |
 | T43 | ⑧ を音楽クリエイターに：系統（dance/song/ambient/chip）、定番の進行、メロディとアルペジオ、系統ごとのローカル DJ、楽器の選択、AI の対応 | T42 | claude-A | done |
 | T44 | ⑧ 旋律のピアノロール（モチーフ変形のラベル付き）、ジャンル切り替えで次の小節から進行・旋律を更新 | T43 | claude-A | done |
 | T39 | ⑧ のリズム編集 UI（ネックレスをタップして k・回転を変える） | T33 | claude-A | done |
-| T45 | ⑧ 録音サンプルの切り出し位置（開始・長さ）の調整 UI | T32 | | todo |
 | T46 | A：章構成を VISION・SPEC・ADR-019 に反映。home を章の目次にし、①〜⑧ の番号を廃止 | – | claude-A | done |
 | T47 | A：章ページの共通テンプレート（問い→地図→触る→答え合わせ→深掘り）を `packages/ui/src/lesson.ts` に、章立てを `chapters.ts` に | T46 | claude-A | done |
 | T48 | A：learn を章ページに分割（序・1・2・4・6・7 は旧 6 ステップを再構成、旧ハッシュを読み替え） | T47 | claude-A | done |
@@ -86,6 +79,8 @@
 - 「あなたの進行」を URL に埋めて共有（例 `?p=I-vi-IV-V&key=0`）。
 
 ## 作業ログ（新しいものを上に）
+
+- 2026-12-06 / claude-A：人間の指示で、未着手の旧タスク T16〜T20・T38・T45 をタスク表から削除。
 
 - 2026-12-06 / claude-A：T53。合竹は本文で構成音が確認できた 2 つ（行・十）だけを追加。残りは楽譜図版にしか無いので未収録（出典：Toru Momii, "A Transformational Approach to Gesture in Shō Performance", Music Theory Online 26.4, 2020）。
 
