@@ -83,7 +83,29 @@ const temperamentSel = select(
   "音律",
   TEMPERAMENTS.map((t) => ({ value: t.id, label: `${t.name}${t.id === "12tet" ? "" : t.cents.length === 12 ? "（進行を付け替え）" : "（ドローン）"}`, group: t.region })),
   "12tet",
-  (v) => song.setTemperament(v),
+  (v) => {
+    song.setTemperament(v);
+    // ガムランの音律では、旋律とアルペジオを棒の打楽器（非整数倍音 1 : 2.76 : 5.40 : 8.93）に。
+    // 楽器と音律が合っていることが、ガムランの響きの説明の 1 つ（Sethares、学ぶ 2 章・4 章）
+    if (song.temperament?.region === "インドネシア") {
+      const changed: string[] = [];
+      for (const slot of ["lead", "arp"] as const) {
+        if (instOverride[slot] || assignments[slot]) continue;
+        instOverride[slot] = "bell";
+        instSels[PITCHED.findIndex((p) => p.slot === slot)]?.set("bell");
+        changed.push(slot === "lead" ? "メロディ" : "アルペジオ");
+      }
+      if (changed.length) {
+        applyAssignments();
+        log({
+          section: song.section.kind,
+          bars: song.section.bars,
+          message: `音律 ${song.temperament.name}：${changed.join("と")}を棒の打楽器の音（倍音 1 : 2.76 : 5.40 : 8.93）に。ガムランは楽器の音色と音律が合っていると説明できる。`,
+          by: "local",
+        });
+      }
+    }
+  },
 );
 const djSel = select(
   "DJ",
@@ -907,9 +929,16 @@ function drawTimeline(bar: number, step: number) {
     ctx.fillStyle = b % 4 === 0 ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.08)";
     ctx.fillRect(x0 + b * bw, 38, 1, 6);
   }
-  // 最近の和音
-  const evs = song.chordEvents.slice(-12);
+  // 最近の和音（12 音以外の音律ではドローン）
+  const evs = song.droneMode ? [] : song.chordEvents.slice(-12);
   const cw = (W - 20) / 12;
+  if (song.droneMode) {
+    ctx.fillStyle = pcColor(song.key, 0.5);
+    ctx.fillRect(x0, 54, W - 20, 30);
+    ctx.fillStyle = "#10131a";
+    ctx.font = "700 12px system-ui, sans-serif";
+    ctx.fillText(`ドローン：${pcName(song.key, true)} と 3:2 に最も近い音（${song.temperament!.name}）。和音の進行は鳴らさない`, x0 + 6, 74);
+  }
   evs.forEach((e, i) => {
     const x = x0 + i * cw;
     ctx.fillStyle = pcColor(e.chord.root, i === evs.length - 1 ? 0.9 : 0.35);
