@@ -113,6 +113,12 @@ export class AudioEngine<M = unknown> {
       this.sendTimbre();
     });
     // Blob URL で読めなければ元の URL（data: を含む）で再試行する
+    // AudioWorklet が無い環境（セキュアでない枠など）では、start() が失敗を返す（呼び出し側が代わりの経路に切り替える）
+    if (!this.ctx.audioWorklet) {
+      this.ready = Promise.reject(new Error("AudioWorklet is not available in this context"));
+      this.ready.catch(() => {});
+      return;
+    }
     this.ready = this.ctx.audioWorklet.addModule(toLoadableUrl(workletUrl)).catch(() => this.ctx.audioWorklet.addModule(workletUrl)).then(async () => {
       this.node = new AudioWorkletNode(this.ctx, "harmonia-synth", { outputChannelCount: [2] });
       this.node.connect(this.master);

@@ -30,6 +30,7 @@ import { GENRES } from "./genres.ts";
 import { LocalDj } from "./localDj.ts";
 import { type Decision, SECTION_LABELS, Song } from "./song.ts";
 import { aiDjAvailable, AiDj } from "./aiDj.ts";
+import { API_MODELS, apiKeySettings, inArtifact, setApiKey } from "../../../artifacts/claude-bridge.ts";
 
 const song = new Song();
 const localDj = new LocalDj();
@@ -97,7 +98,8 @@ shell.main.append(timelinePanel);
 const djPanel = h("section", { class: "hl-panel" }, h("h2", {}, "DJ のひとこと"));
 const djLog = h("div", { class: "hl-note", style: "display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto" });
 const aiStatus = h("div", { class: "hl-note" });
-djPanel.append(aiStatus, djLog);
+const keyBox = h("div", { class: "hl-panel", style: "display:none;flex-direction:column;gap:8px;padding:10px" });
+djPanel.append(aiStatus, keyBox, djLog);
 const genPanel = h("section", { class: "hl-panel" }, h("h2", {}, "生成元の重み（ケイリーグラフの辺）"));
 const genBox = h("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px" });
 const cycleSel = select(
@@ -142,17 +144,64 @@ song.onDecision = (d) => {
 
 async function setDjMode(m: typeof djMode) {
   djMode = m;
+  keyBox.style.display = "none";
   if (m === "ai") {
     if (!(await aiDjAvailable())) {
-      aiStatus.textContent = "AI DJ はこの環境では使えません（Claude のアーティファクトとして開くと使えます）。ローカル DJ で続けます。";
-      djMode = "local";
-      djSel.set("local");
+      // アーティファクトの外：API キーの入力欄を出す（入力されるまではローカル DJ が決める）
+      showKeyBox();
+      aiStatus.textContent = "AI DJ を使うには、Anthropic の API キーを入力してください。入力されるまではローカル DJ が続けます。";
       return;
     }
     aiDj ??= new AiDj(song, (msg) => (aiStatus.textContent = msg));
     aiStatus.textContent = "AI DJ：次のセクションを先回りして考えます（応答が遅いときはローカル DJ が代わりに決めます）";
     aiDj.onSectionStart(song.state());
   } else aiStatus.textContent = "";
+}
+
+// ------------------------------------------------------------------ API キー（GitHub Pages 版で AI DJ を使う）
+function showKeyBox() {
+  keyBox.style.display = "flex";
+  const cur = apiKeySettings();
+  const keyIn = h("input", { type: "password", placeholder: "sk-ant-...", autocomplete: "off", value: cur?.key ?? "", style: "flex:1;min-width:220px;background:var(--bg-2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:16px" });
+  const model = select(
+    "モデル",
+    API_MODELS.map((m) => ({ value: m.id, label: m.label })),
+    (cur?.model ?? API_MODELS[0].id) as (typeof API_MODELS)[number]["id"],
+    () => {},
+  );
+  const remember = h("input", { type: "checkbox" });
+  const save = h("button", { class: "hl-btn on", type: "button" }, "使う");
+  const forget = h("button", { class: "hl-btn", type: "button" }, "キーを消す");
+  save.addEventListener("click", async () => {
+    const key = keyIn.value.trim();
+    if (!key) return;
+    const modelId = (model.el.querySelector("select") as HTMLSelectElement).value;
+    setApiKey({ key, model: modelId }, remember.checked);
+    keyBox.style.display = "none";
+    aiDj ??= new AiDj(song, (msg) => (aiStatus.textContent = msg));
+    aiDj.reset();
+    djMode = "ai";
+    djSel.set("ai");
+    aiStatus.textContent = `AI DJ（${modelId}、あなたの API キー）：次のセクションを先回りして考えます`;
+    aiDj.onSectionStart(song.state());
+  });
+  forget.addEventListener("click", () => {
+    setApiKey(null);
+    keyIn.value = "";
+    aiStatus.textContent = "API キーを消しました。";
+  });
+  keyBox.replaceChildren(
+    h("b", {}, "Anthropic API キー"),
+    h("div", { class: "hl-toolbar" }, keyIn, model.el),
+    h("label", { class: "hl-note", style: "display:flex;gap:6px;align-items:center" }, remember, "このブラウザに保存する（チェックしなければ、タブを閉じると消える）"),
+    h("div", { class: "hl-toolbar" }, save, forget),
+    h(
+      "div",
+      { class: "hl-note" },
+      "キーはこのブラウザの中にだけ置き、api.anthropic.com へ直接送ります（このサイトのサーバーはありません）。呼び出しの料金はあなたの API アカウントにかかります（1 セクション ≈ 15〜30 秒に 1 回）。" +
+        "ブラウザに置いたキーは、この端末を使える人やブラウザ拡張から読めるので、使用上限を設定した専用のキーをおすすめします。キーは console.anthropic.com で作れます。",
+    ),
+  );
 }
 
 // ------------------------------------------------------------------ generator weights UI
@@ -205,8 +254,37 @@ const fileIn = h("input", { type: "file", accept: "audio/*", style: "display:non
 const fileBtn = h("button", { class: "hl-btn", type: "button" }, "ファイルから読み込む");
 const meter = h("div", { style: "height:6px;background:var(--line);border-radius:3px;overflow:hidden;width:160px" }, h("div", { style: "height:100%;width:0;background:var(--bad)" }));
 const sampleList = h("div", { style: "display:flex;flex-direction:column;gap:8px" });
+const PAGES_URL = "https://k-ohki.github.io/harmonia-lab/dj/";
+const micHelp = h(
+  "div",
+  { class: "hl-note", style: "display:none;border:1px solid var(--line);border-radius:10px;padding:10px" },
+  h("b", {}, "この画面ではマイクが使えません。"),
+  " Claude のアーティファクトは安全のためマイクを使えない枠の中で動いています。録音した音を使うには：",
+  h("br"),
+  "① iPad の「ボイスメモ」などで録音し、「ファイル」に保存してから「ファイルから読み込む」で取り込む",
+  h("br"),
+  "② マイクが使える GitHub Pages 版で録音する：",
+  h("a", { href: PAGES_URL, target: "_blank", rel: "noopener" }, PAGES_URL),
+  "（録音した音はそのブラウザの中に保存されます）",
+);
+function disableRecording() {
+  recBtn.setAttribute("disabled", "");
+  recBtn.textContent = "● 録音（この画面では使えません）";
+  recBtn.title = "アーティファクトの中ではマイクが使えません";
+}
+/** マイクが使えない枠（アーティファクトなど）かを、権限ポリシーで判定する（判定できないブラウザでは押したときに判定） */
+function micBlockedByPolicy(): boolean {
+  const d = document as Document & { permissionsPolicy?: { allowsFeature(f: string): boolean }; featurePolicy?: { allowsFeature(f: string): boolean } };
+  const pol = d.permissionsPolicy ?? d.featurePolicy;
+  try {
+    return pol ? !pol.allowsFeature("microphone") : false;
+  } catch {
+    return false;
+  }
+}
 samplerPanel.append(
   h("div", { class: "hl-toolbar" }, recBtn, fileBtn, fileIn, meter),
+  micHelp,
   h(
     "div",
     { class: "hl-note" },
@@ -242,7 +320,11 @@ recBtn.addEventListener("click", async () => {
     bar.style.width = "0";
     addSample(s);
   } catch (e) {
-    alertNote(`録音できませんでした：${(e as Error).message}`);
+    const name = (e as { name?: string }).name;
+    if (name === "NotAllowedError" || name === "SecurityError") {
+      disableRecording();
+      micHelp.style.display = "block";
+    } else alertNote(`録音できませんでした：${(e as Error).message}`);
   } finally {
     recording = null;
     recBtn.textContent = "● 録音（最大 5 秒）";
@@ -354,6 +436,11 @@ function applyAssignments() {
     const id = assignments[slot];
     song.groove.assign(slot, samples.find((x) => x.id === id) ?? null);
   }
+}
+
+if (micBlockedByPolicy() || !navigator.mediaDevices?.getUserMedia) {
+  disableRecording();
+  micHelp.style.display = "block";
 }
 
 void loadSamples().then((s) => {
@@ -572,6 +659,8 @@ renderWeights();
 renderTracks();
 void song.init();
 void (async () => {
-  if (await aiDjAvailable()) aiStatus.textContent = "AI DJ（Claude）が使えます。上の「DJ」で選ぶと、Claude がセクションごとに構成とパラメータを決めます。";
+  if (await inArtifact()) aiStatus.textContent = "AI DJ（Claude）が使えます。上の「DJ」で選ぶと、Claude がセクションごとに構成とパラメータを決めます。";
+  else if (apiKeySettings()) aiStatus.textContent = "保存済みの API キーがあります。上の「DJ」で AI DJ を選ぶと使えます。";
+  else aiStatus.textContent = "AI DJ は、上の「DJ」で選んで Anthropic の API キーを入力すると使えます（Claude のアーティファクト版ではキー不要）。";
 })();
 (globalThis as Record<string, unknown>).__harmoniaDj = song;

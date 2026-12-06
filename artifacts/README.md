@@ -61,9 +61,19 @@ node scripts/build-artifact.mjs dj   # → artifacts/dist/dj.html
 
 入力は `validate()` で範囲内に切り詰め、知らない値は捨てる（`apps/dj/test/validate.test.ts`）。
 
+## GitHub Pages 版で AI DJ を使う（API キー）
+
+アーティファクトの外では、「DJ」で AI DJ を選ぶと Anthropic の API キーの入力欄が出ます。
+
+- キーはブラウザの中にだけ置き、`api.anthropic.com` の Messages API へ直接送ります（`anthropic-dangerous-direct-browser-access` ヘッダー）。このサイトにサーバーはありません。
+- 「このブラウザに保存する」にチェックすると localStorage、しなければ sessionStorage（タブを閉じると消える）。
+- ツール呼び出しのループ（tool_use → tool_result）は `claude-bridge.ts` の `makeApiSample` が回します。アーティファクトの `sample` と同じ形なので、AI DJ のコードは共通です。
+- 料金は利用者の API アカウントにかかります。ブラウザに置いたキーは端末を使える人や拡張機能から読めるので、使用上限を設定した専用のキーを使ってください。
+- モデル：Claude Haiku 5.5（既定、速い）／Claude Sonnet 5.5。
+
 ## 注意
 
 - Claude の呼び出しは、アーティファクトを開いている人の Claude の利用枠を使います。初回は同意の確認が出ます。
 - 上限に達したときは 90 秒休み、その間はローカル DJ が続けます。
-- アーティファクトの中では、マイク（録音）が使えない場合があります。その場合は「ファイルから読み込む」で音を取り込めます。
+- アーティファクトの中ではマイク（録音）が使えません（実行環境の制限）。録音ボタンは自動で無効になり、「ファイルから読み込む」（iPad ならボイスメモ → ファイル）か GitHub Pages 版での録音を案内します。
 - 録音したサンプルは、開いているブラウザの中（IndexedDB）にだけ保存されます。

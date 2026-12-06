@@ -4,7 +4,7 @@
  * - 音は常にローカルで鳴り続ける。AI は「次のセクションの計画」だけを返し、セクションの頭で適用される。
  * - 現在のセクションが始まった時点で次の計画を頼むので、応答に 10〜20 秒かかっても間に合う。
  * - 間に合わない・拒否・制限のときはローカル DJ が代わりに決める（音は止まらない）。
- * - アーティファクトとして開いたときだけ使える（artifacts/claude-bridge.ts）。
+ * - アーティファクトとして開いたときはその機能で、それ以外（GitHub Pages）では利用者の API キーで Claude を呼ぶ（artifacts/claude-bridge.ts）。
  */
 import { GENERATOR_IDS, GENERATORS, type GeneratorId } from "@harmonia/theory";
 import { asBridgeError, type BridgeTool, claudeAvailable, getSample } from "../../../artifacts/claude-bridge.ts";
@@ -30,6 +30,12 @@ export class AiDj {
   private inFlight = false;
   private backoffUntil = 0;
   private disabled = false;
+
+  /** API キーを入れ直したときなどに、止めていた AI DJ を再開する */
+  reset() {
+    this.disabled = false;
+    this.backoffUntil = 0;
+  }
 
   constructor(
     private song: Song,
@@ -109,7 +115,10 @@ export class AiDj {
       }
     } catch (e) {
       const err = asBridgeError(e);
-      if (err.code === "not_granted") {
+      if (err.code === "invalid_key") {
+        this.disabled = true;
+        this.status(`🤖 API キーが使えませんでした（${err.message}）。キーを確かめて入れ直してください。ローカル DJ で続けます`);
+      } else if (err.code === "not_granted") {
         this.disabled = true;
         this.status("🤖 AI DJ の利用が許可されませんでした。ローカル DJ で続けます");
       } else if (err.code === "rate_limited") {
