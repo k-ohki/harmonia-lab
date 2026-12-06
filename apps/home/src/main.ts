@@ -1,75 +1,8 @@
 /**
- * 入口ページ：コンセプトとアプリ一覧。
+ * 入口ページ：学ぶストーリーの目次（物理 → 素材 → 文法の 3 層）と、深掘りの道具。
  * ヒーローは 4:5:6（長三和音）の 3D リサージュ曲線をゆっくり回す。
  */
-import { createCanvas, h, loop, pcColor } from "@harmonia/ui";
-
-const APPS = [
-  {
-    id: "learn",
-    no: "◎",
-    title: "学ぶ（はじめにここから）",
-    math: "log₂ f → p/q → 4:5:6 → T/S/D → Σ|Δ|",
-    text: "ピタゴラスの鍛冶屋のハンマーの伝説から始まる 6 ステップのガイド。周波数・比・平均律・三和音・機能・進行を、▶ で鳴らしながら波形で確かめる。",
-    pc: 5,
-  },
-  {
-    id: "spectrum",
-    no: "①",
-    title: "倍音スペクトル",
-    math: "f, 2f, 3f, …  /  Plomp–Levelt",
-    text: "協和とは倍音が重なること。周波数空間で倍音列を並べ、一致（光る輪）と衝突（唸り）を見る。音程を連続的に動かすと、単純な整数比の所だけ澄む。",
-    pc: 0,
-  },
-  {
-    id: "lissajous",
-    no: "②",
-    title: "リサージュ",
-    math: "(sin f₁t, sin f₂t, sin f₃t)",
-    text: "和音を位相空間の曲線にする。比が単純なら曲線は閉じ、平均律ではゆっくりずれていく。4:5:6 は美しい結び目になる。",
-    pc: 7,
-  },
-  {
-    id: "chroma-clock",
-    no: "③",
-    title: "クロマ時計",
-    math: "D₁₂ ↷ Z₁₂  /  x ↦ 7x",
-    text: "和音は 12 角形上の多角形。移調は回転、長短の入れ替えは鏡映。×7 で半音階が五度圏に組み替わる。",
-    pc: 2,
-  },
-  {
-    id: "tonnetz",
-    no: "④",
-    title: "トネッツ",
-    math: "Z₁₂ ≅ Z²/⟨(4,−1),(0,3)⟩",
-    text: "五度と長三度で張る三角格子はトーラスに巻き付く。三和音は三角形、P/L/R は辺での裏返し、進行は経路になる。",
-    pc: 9,
-  },
-  {
-    id: "progression",
-    no: "⑥",
-    title: "進行",
-    math: "T³/S₃  /  Σ|Δ| 最小",
-    text: "コード進行を和音空間の軌道として、緊張度（不協和度）の山と谷として見る。I–V–vi–IV から Giant Steps まで。",
-    pc: 4,
-  },
-  {
-    id: "pure-harmony",
-    no: "⑦",
-    title: "純正の和声",
-    math: "81/80 = 3⁴/(2⁴·5)  /  128/125",
-    text: "電子楽器なら和音ごとに完全な純正で鳴らせる。でも純正な和音をつなぐと音高が漂流する（コンマ・ポンプ）。平均律・固定純正律・適応純正律を聴き比べる。",
-    pc: 11,
-  },
-  {
-    id: "dj",
-    no: "⑧",
-    title: "群論ミュージック・クリエイター",
-    math: "⟨T₅, P, L, R⟩ ↷ 24 三和音  /  V₄ = {e, I, R, RI}  /  E(k, n)",
-    text: "コード進行を群の作用（や定番の進行）で、旋律をモチーフの変形で、ビートをユークリッド・リズムで生成して切れ目なく流す。ダンス・J-POP・ヒーリング・オルゴール・ファミコン。録った音も楽器に。AI（Claude）対応。",
-    pc: 6,
-  },
-];
+import { CHAPTERS, createCanvas, h, LAYERS, loop, pcColor, toolName, TOOLS, type ChapterMeta } from "@harmonia/ui";
 
 document.body.append(
   h(
@@ -79,7 +12,7 @@ document.body.append(
       "header",
       { class: "hl-header" },
       h("h1", {}, "harmonia-lab"),
-      h("span", { class: "sub" }, "音楽理論を、周波数比と Z₁₂ の幾何で見る"),
+      h("span", { class: "sub" }, "世界の響きを、周波数比と幾何で見る"),
       h("nav", { class: "nav" }, h("a", { href: "https://github.com/k-ohki/harmonia-lab" }, "GitHub")),
     ),
   ),
@@ -101,27 +34,71 @@ const overlay = h(
 );
 hero.append(overlay);
 
-const grid = h("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px" });
-for (const a of APPS) {
-  const card = h(
-    "a",
-    { href: `./${a.id}/`, class: "hl-panel", style: `display:block;color:inherit;text-decoration:none;border-top:3px solid ${pcColor(a.pc)}` },
-    h("div", { style: "font-size:18px;font-weight:650" }, `${a.no} ${a.title}`),
-    h("div", { class: "hl-math", style: "font-size:12px;margin:4px 0 8px" }, a.math),
-    h("div", { class: "hl-note" }, a.text),
-  );
-  grid.append(card);
-}
-app.append(grid);
-app.append(
+// ---- 目次：3 つの層を下から積む（上から読めるよう、上に終章・下に物理を置く）
+const chapterCard = (c: ChapterMeta) =>
   h(
-    "section",
-    { class: "hl-panel hl-note" },
-    h("h2", {}, "学び方"),
-    "1. 音 = 周波数、オクターブ = ×2（だから対数で見る） → 2. 音程 = 比、単純な比ほど協和（①②） → 3. 12 平均律は近似（①②の純正律トグル） → 4. 三和音 4:5:6 とトネッツの三角形（③④） → 5. 機能（T/S/D）= 緊張の山と谷 → 6. 進行 = 空間内の短い経路（⑥）",
+    c.ready ? "a" : "div",
+    {
+      href: c.ready ? (c.layer === "finale" ? "./dj/" : `./learn/#${c.id}`) : undefined,
+      class: `hl-panel hl-toc-card${c.ready ? "" : " soon"}`,
+    },
+    h("div", { class: "hl-toc-no" }, c.no === "序" ? "序章" : c.no === "終" ? "終章" : `${c.no} 章`),
+    h("div", { class: "hl-toc-title" }, c.title, c.ready ? null : h("small", {}, "準備中")),
+    h("div", { class: "hl-toc-q" }, c.question),
+    h("div", { class: "hl-math hl-toc-math" }, c.math),
+  );
+
+const toc = h(
+  "section",
+  { class: "hl-toc" },
+  h("h2", { class: "hl-toc-head" }, "学ぶ：問いを追って、下の層から順に"),
+  h(
+    "p",
+    { class: "hl-note" },
+    "物理（なぜ響きが澄むか）は世界共通。その上で、オクターブをどう切り何を選ぶか（素材）、どう重ねどうつなぐか（文法）は文化ごとの選択。西洋の和声も、中国の五声も、沖縄の琉球音階も、同じ地図の上で比べる。",
   ),
-  h("footer", { class: "hl-footer" }, "どのページも ▶ ひとつで、鳴ると見えるが同時に起こります。"),
 );
+const finale = CHAPTERS.filter((c) => c.layer === "finale");
+toc.append(h("div", { class: "hl-toc-layer finale" }, h("div", { class: "hl-toc-layer-name" }, "作る"), h("div", { class: "hl-toc-row" }, ...finale.map(chapterCard))));
+for (const layer of [...LAYERS].reverse()) {
+  toc.append(
+    h(
+      "div",
+      { class: `hl-toc-layer ${layer.id}` },
+      h("div", { class: "hl-toc-layer-name" }, `${layer.name}`, h("small", {}, `${layer.question}（${layer.note}）`)),
+      h("div", { class: "hl-toc-row" }, ...CHAPTERS.filter((c) => c.layer === layer.id).map(chapterCard)),
+    ),
+  );
+}
+toc.append(h("div", { class: "hl-note", style: "text-align:center" }, "↑ 下の層から積み上げる ↑"));
+app.append(toc);
+
+const tools = h(
+  "section",
+  { class: "hl-panel" },
+  h("h2", {}, "深掘りの道具"),
+  h("p", { class: "hl-note", style: "margin:0 0 10px" }, "各章から呼ぶ、自由に触れる可視化アプリ。"),
+  h(
+    "div",
+    { class: "hl-toc-tools" },
+    ...TOOLS.map((t, i) =>
+      h(
+        "a",
+        { href: `./${t.id}/`, class: "hl-toc-tool", style: `border-left:3px solid ${pcColor((i * 7) % 12)}` },
+        h("b", {}, toolName(t.id)),
+        h("span", { class: "hl-note" }, t.text),
+        h(
+          "span",
+          { class: "hl-toc-used" },
+          `使う章：${CHAPTERS.filter((c) => c.tools.includes(t.id))
+            .map((c) => c.no)
+            .join("・")}`,
+        ),
+      ),
+    ),
+  ),
+);
+app.append(tools, h("footer", { class: "hl-footer" }, "どのページも ▶ ひとつで、鳴ると見えるが同時に起こります。"));
 
 // ---- ヒーロー：4:5:6 の 3D リサージュ
 const N = 2400;

@@ -3,6 +3,7 @@
  */
 import "./style.css";
 import { chromaticToFifths, mod12, pcName, type Tuning, TUNINGS } from "@harmonia/theory";
+import { TOOLS } from "./chapters.ts";
 
 // ---------------------------------------------------------------- color
 
@@ -58,16 +59,11 @@ export interface AppShell {
   main: HTMLElement;
 }
 
-export const APPS = [
-  { id: "learn", name: "学ぶ" },
-  { id: "spectrum", name: "① 倍音スペクトル" },
-  { id: "lissajous", name: "② リサージュ" },
-  { id: "chroma-clock", name: "③ クロマ時計" },
-  { id: "tonnetz", name: "④ トネッツ" },
-  { id: "progression", name: "⑥ 進行" },
-  { id: "pure-harmony", name: "⑦ 純正の和声" },
-  { id: "dj", name: "⑧ 群論クリエイター" },
-] as const;
+export * from "./chapters.ts";
+export * from "./lesson.ts";
+
+/** ナビ：学ぶ（章）＋深掘りの道具 */
+export const APPS = [{ id: "learn", name: "学ぶ" }, ...TOOLS.map((t) => ({ id: t.id, name: t.name }))] as const;
 
 /** 各アプリ共通の外枠。home へのリンクと他アプリへのナビを持つ */
 export function createShell(opts: { title: string; subtitle?: string; current?: string }): AppShell {
@@ -80,7 +76,7 @@ export function createShell(opts: { title: string; subtitle?: string; current?: 
   const header = h("header", { class: "hl-header" }, h("h1", {}, opts.title), opts.subtitle ? h("span", { class: "sub" }, opts.subtitle) : null, nav);
   const toolbar = h("div", { class: "hl-toolbar" });
   const main = h("main", { style: "display:flex;flex-direction:column;gap:14px" });
-  const footer = h("footer", { class: "hl-footer" }, "harmonia-lab — 音楽理論を周波数比と Z₁₂ の幾何で見る");
+  const footer = h("footer", { class: "hl-footer" }, "harmonia-lab — 世界の響きを周波数比と幾何で見る");
   const root = h("div", { class: "hl-app" }, header, toolbar, main, footer);
   document.body.append(root);
   return { root, toolbar, main };
